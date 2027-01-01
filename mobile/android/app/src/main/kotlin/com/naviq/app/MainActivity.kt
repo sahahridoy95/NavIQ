@@ -1,5 +1,122 @@
 package com.naviq.app
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterActivity() {
+    private var player: MediaPlayer? = null
+    private var oldVolume: Int? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "naviq/alarm")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "ring" -> ring(call.argument<String>("title") ?: "NavIQ")
+                    "stop" -> silence()
+                    "moveToBack" -> moveTaskToBack(true)
+                    "askNotifications" -> if (Build.VERSION.SDK_INT >= 33) {
+                        requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
+                    }
+                    else -> return@setMethodCallHandler result.notImplemented()
+                }
+                result.success(null)
+            }
+    }
+
+    private fun ring(title: String) {
+        silence()
+        val attributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .build()
+        // Make sure a muted alarm volume cannot keep the traveller asleep.
+        val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val wanted = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM) * 7 / 10
+        val current = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+        if (current < wanted) {
+            oldVolume = current
+            audio.setStreamVolume(AudioManager.STREAM_ALARM, wanted, 0)
+        }
+        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+        player = try {
+            MediaPlayer().apply {
+                setAudioAttributes(attributes)
+                setDataSource(this@MainActivity, uri)
+                isLooping = true
+                prepare()
+                start()
+            }
+        } catch (e: Exception) {
+            null // Vibration and the notification still fire.
+        }
+        val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        val pattern = longArrayOf(0, 800, 400)
+        @Suppress("DEPRECATION")
+        if (Build.VERSION.SDK_INT >= 26) {
+            vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0), attributes)
+        } else {
+            vibrator.vibrate(pattern, 0, attributes)
+        }
+        notifyArrival(title)
+    }
+
+    private fun notifyArrival(title: String) {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val open = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        @Suppress("DEPRECATION")
+        val builder = if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(
+                NotificationChannel("arrival", "Arrival alarm", NotificationManager.IMPORTANCE_HIGH)
+            )
+            Notification.Builder(this, "arrival")
+        } else {
+            Notification.Builder(this).setPriority(Notification.PRIORITY_MAX)
+        }
+        manager.notify(
+            7,
+            builder.setSmallIcon(applicationInfo.icon)
+                .setContentTitle(title)
+                .setCategory(Notification.CATEGORY_ALARM)
+                .setContentIntent(open)
+                .setFullScreenIntent(open, true)
+                .setOngoing(true)
+                .build(),
+        )
+    }
+
+    private fun silence() {
+        player?.release()
+        player = null
+        (getSystemService(Context.VIBRATOR_SERVICE) as Vibrator).cancel()
+        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(7)
+        oldVolume?.let {
+            (getSystemService(Context.AUDIO_SERVICE) as AudioManager)
+                .setStreamVolume(AudioManager.STREAM_ALARM, it, 0)
+        }
+        oldVolume = null
+    }
+
+    override fun onDestroy() {
+        silence()
+        super.onDestroy()
+    }
+}

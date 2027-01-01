@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- globe -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3" android:fillColor="#0FB5A6"
+        android:pathData="M54,32a22,22 0,1 0,0.1 0z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="2"
+        android:pathData="M54,32c-14,12 -14,32 0,44c14,-12 14,-32 0,-44M32,54h44" />
+    <!-- path around it: land, water, air -->
+    <path android:strokeColor="#FFB020" android:strokeWidth="5" android:strokeLineCap="round"
+        android:pathData="M28,70C36,88 72,70 80,40" />
+    <path android:fillColor="#FFB020" android:pathData="M83,28L88,44L73,41z" />
+</vector>
