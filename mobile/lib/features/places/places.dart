@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/http.dart';
+
 /// OpenStreetMap search (Nominatim, on submit only) and nearby (Overpass).
 class Place {
   const Place(this.name, this.nameBn, this.lat, this.lon);
@@ -57,33 +59,8 @@ List<Place> parseNominatim(String body) => [
             double.parse('${e['lon']}')),
     ];
 
-Future<String> _request(Uri uri, {String? form}) async {
-  final client = HttpClient()
-    ..userAgent = 'NavIQ/0.3 (https://github.com/sahahridoy95/NavIQ)'
-    ..connectionTimeout = const Duration(seconds: 10);
-  try {
-    final request = await client.openUrl(form == null ? 'GET' : 'POST', uri);
-    if (form != null) {
-      request.headers.contentType =
-          ContentType('application', 'x-www-form-urlencoded', charset: 'utf-8');
-      request.write(form);
-    }
-    final response =
-        await request.close().timeout(const Duration(seconds: 25));
-    if (response.statusCode != 200) {
-      throw HttpException('HTTP ${response.statusCode}', uri: uri);
-    }
-    return await response
-        .transform(utf8.decoder)
-        .join()
-        .timeout(const Duration(seconds: 25));
-  } finally {
-    client.close();
-  }
-}
-
 Future<List<Place>> searchPlaces(String text, bool bn) async =>
-    parseNominatim(await _request(Uri.https(
+    parseNominatim(await httpText(Uri.https(
         'nominatim.openstreetmap.org', '/search', {
       'q': text,
       'format': 'jsonv2',
@@ -101,7 +78,7 @@ Future<(List<Place>, bool saved)> nearby(
     String category, double lat, double lon) async {
   try {
     final query = overpassQuery(categories[category]!, lat, lon);
-    final places = parseOverpass(await _request(
+    final places = parseOverpass(await httpText(
         Uri.https('overpass-api.de', '/api/interpreter'),
         form: 'data=${Uri.encodeQueryComponent(query)}'));
     final file = await _cacheFile(category);

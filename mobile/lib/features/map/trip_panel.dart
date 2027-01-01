@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/strings.dart';
 import '../../core/theme.dart';
 import '../alarm/alarm_logic.dart';
+import '../route/route_service.dart';
 
 class TripPanel extends StatelessWidget {
   const TripPanel({
@@ -13,6 +14,10 @@ class TripPanel extends StatelessWidget {
     required this.ringing,
     required this.radius,
     required this.left,
+    required this.route,
+    required this.weather,
+    required this.routing,
+    required this.onRoute,
     required this.onRadius,
     required this.onStart,
     required this.onStop,
@@ -24,6 +29,10 @@ class TripPanel extends StatelessWidget {
   final bool hasTarget, tracking, ringing;
   final double radius;
   final double? left;
+  final RouteResult? route;
+  final Weather? weather;
+  final bool routing;
+  final ValueChanged<String> onRoute;
   final ValueChanged<double> onRadius;
   final VoidCallback onStart, onStop, onSnooze, onClear;
 
@@ -69,7 +78,38 @@ class TripPanel extends StatelessWidget {
             textAlign: TextAlign.center, style: text.titleMedium),
       ];
     }
+    final r = route, w = weather;
     return [
+      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Text(strings.route),
+        for (final mode in routeModes)
+          IconButton(
+            tooltip: mode,
+            onPressed: routing ? null : () => onRoute(mode),
+            icon: Icon(switch (mode) {
+              'car' => Icons.directions_car,
+              'bike' => Icons.directions_bike,
+              _ => Icons.directions_walk,
+            }),
+          ),
+      ]),
+      if (routing) const LinearProgressIndicator(),
+      if (r != null) ...[
+        Text(
+            '${formatDistance(r.metres)} · '
+            '${formatDuration(r.seconds, strings.bn)}',
+            textAlign: TextAlign.center,
+            style: text.titleLarge),
+        if (w != null)
+          Text(
+              '${strings.weather(weatherKind(w.code))} · '
+              '${w.celsius.round()}°C',
+              textAlign: TextAlign.center),
+        Text(
+            '© OpenStreetMap · openstreetmap.org/fixthemap · Open-Meteo',
+            textAlign: TextAlign.center,
+            style: text.labelSmall),
+      ],
       Text(strings.radius),
       Wrap(
         spacing: 8,

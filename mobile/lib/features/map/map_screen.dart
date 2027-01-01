@@ -13,6 +13,7 @@ import '../alarm/alarm_logic.dart';
 import '../offline/offline_sheet.dart';
 import '../places/places.dart';
 import '../places/places_sheet.dart';
+import '../route/route_service.dart';
 import 'trip_panel.dart';
 
 const _style = 'https://tiles.openfreemap.org/styles/liberty';
@@ -37,6 +38,9 @@ class _MapScreenState extends State<MapScreen> {
   bool _ringing = false;
   bool _tilted = false;
   List<Place> _places = const [];
+  RouteResult? _route;
+  Weather? _weather;
+  bool _routing = false;
 
   Strings get s => appStrings.value;
 
@@ -115,7 +119,10 @@ class _MapScreenState extends State<MapScreen> {
     final chosen = LatLng(pick.chosen.lat, pick.chosen.lon);
     setState(() {
       _places = pick.all;
-      if (!_tracking) _target = chosen;
+      if (!_tracking) {
+        _target = chosen;
+        _resetRoute();
+      }
     });
     await _drawTarget();
     await _map?.animateCamera(CameraUpdate.newLatLngZoom(chosen, 14));
@@ -138,6 +145,15 @@ class _MapScreenState extends State<MapScreen> {
     if (map == null) return;
     await map.clearFills();
     await map.clearCircles();
+    await map.clearLines();
+    final route = _route;
+    if (route != null) {
+      await map.addLine(LineOptions(
+        geometry: [for (final (lat, lon) in route.points) LatLng(lat, lon)],
+        lineColor: '#0B6E99',
+        lineWidth: 5,
+      ));
+    }
     for (final place in _places) {
       await map.addCircle(CircleOptions(
         geometry: LatLng(place.lat, place.lon),
@@ -166,6 +182,38 @@ class _MapScreenState extends State<MapScreen> {
       circleStrokeColor: '#FFFFFF',
       circleStrokeWidth: 3,
     ));
+  }
+
+  void _resetRoute() {
+    _route = null;
+    _weather = null;
+  }
+
+  Future<void> _showRoute(String mode) async {
+    final t = _target;
+    // One request at a time, as the free routing server asks.
+    if (t == null || _routing || !await _ensureLocation() || !mounted) return;
+    setState(() => _routing = true);
+    try {
+      final me = await Geolocator.getLastKnownPosition() ??
+          await Geolocator.getCurrentPosition(
+              locationSettings:
+                  const LocationSettings(timeLimit: Duration(seconds: 20)));
+      final route = await fetchRoute(
+          mode, me.latitude, me.longitude, t.latitude, t.longitude);
+      if (!mounted || _target != t) return;
+      setState(() => _route = route);
+      await _drawTarget();
+      // Weather is extra: a failure must not hide the route.
+      try {
+        final weather = await fetchWeather(t.latitude, t.longitude);
+        if (mounted && _target == t) setState(() => _weather = weather);
+      } catch (_) {}
+    } catch (_) {
+      if (mounted) _say(s.routeFailed);
+    } finally {
+      if (mounted) setState(() => _routing = false);
+    }
   }
 
   Future<void> _start() async {
@@ -222,7 +270,10 @@ class _MapScreenState extends State<MapScreen> {
 
   void _pick(LatLng point) {
     if (_tracking) return;
-    setState(() => _target = point);
+    setState(() {
+      _target = point;
+      _resetRoute();
+    });
     _drawTarget();
   }
 
@@ -287,10 +338,13 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ),
                 ),
-                const Spacer(),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Column(children: [
+                // Scrolls instead of overflowing when the panel is tall.
+                Expanded(
+                  child: Align(
+                  alignment: Alignment.bottomRight,
+                  child: SingleChildScrollView(
+                  reverse: true,
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
                     FloatingActionButton.small(
                       heroTag: 'places',
                       tooltip: s.search,
@@ -327,7 +381,7 @@ class _MapScreenState extends State<MapScreen> {
                       child: const Icon(Icons.my_location),
                     ),
                   ]),
-                ),
+                ))),
                 const SizedBox(height: 12),
                 TripPanel(
                   strings: s,
@@ -336,6 +390,10 @@ class _MapScreenState extends State<MapScreen> {
                   ringing: _ringing,
                   radius: _radius,
                   left: _left,
+                  route: _route,
+                  weather: _weather,
+                  routing: _routing,
+                  onRoute: _showRoute,
                   onRadius: (r) {
                     setState(() => _radius = r);
                     _drawTarget();
@@ -347,6 +405,7 @@ class _MapScreenState extends State<MapScreen> {
                     setState(() {
                       _target = null;
                       _places = const [];
+                      _resetRoute();
                     });
                     _drawTarget();
                   },

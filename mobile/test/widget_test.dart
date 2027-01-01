@@ -2,6 +2,7 @@ import 'package:app/core/strings.dart';
 import 'package:app/features/alarm/alarm_logic.dart';
 import 'package:app/features/offline/offline_rules.dart';
 import 'package:app/features/places/places.dart';
+import 'package:app/features/route/route_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -41,6 +42,22 @@ void main() {
   test('only a small area can be downloaded', () {
     expect(areaSmallEnough(0.2, 0.2), isTrue);
     expect(areaSmallEnough(2, 0.2), isFalse);
+  });
+
+  test('route response is parsed and timed', () {
+    final r = parseRoute('{"code":"Ok","routes":[{"distance":1500,'
+        '"duration":3900,"geometry":{"coordinates":[[90.4,23.8],[90.5,23.6]]}}]}');
+    expect(r.points.first, (23.8, 90.4));
+    expect(formatDuration(r.seconds, false), '1 h 5 min');
+    expect(() => parseRoute('{"code":"NoRoute"}'), throwsFormatException);
+  });
+
+  test('weather is parsed and grouped', () {
+    final w =
+        parseWeather('{"current":{"temperature_2m":21.4,"weather_code":61}}');
+    expect(w.celsius, 21.4);
+    expect(weatherKind(w.code), 'rain');
+    expect(weatherKind(0), 'clear');
   });
 
   test('both languages have the slogan', () {

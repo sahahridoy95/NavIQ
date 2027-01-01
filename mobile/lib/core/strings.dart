@@ -44,6 +44,18 @@ class Strings {
   String get downloadFailed => _t('হয়নি, আবার চেষ্টা করুন', 'Failed, try again');
   String get noFix => _t('অবস্থান পাওয়া যাচ্ছে না', 'Cannot get your location');
 
+  String get route => _t('রাস্তা দেখুন', 'Directions');
+  String get routeFailed => _t('রাস্তা পাওয়া গেল না', 'Could not get a route');
+
+  String weather(String kind) => switch (kind) {
+        'clear' => _t('পরিষ্কার আকাশ', 'Clear'),
+        'cloud' => _t('মেঘলা', 'Cloudy'),
+        'fog' => _t('কুয়াশা', 'Fog'),
+        'storm' => _t('ঝড়-বজ্রপাত', 'Thunderstorm'),
+        'snow' => _t('তুষারপাত', 'Snow'),
+        _ => _t('বৃষ্টি', 'Rain'),
+      };
+
   String category(String key) {
     const names = {
       'hospital': ('হাসপাতাল', 'Hospitals'),
