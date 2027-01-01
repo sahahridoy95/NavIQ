@@ -32,6 +32,34 @@ class Strings {
   String get denied =>
       _t('অবস্থানের অনুমতি দিন', 'Allow location access');
   String get tracking => _t('NavIQ আপনার যাত্রা দেখছে', 'NavIQ is tracking your trip');
+
+  String get search => _t('জায়গা খুঁজুন', 'Search places');
+  String get noResults => _t('কিছু পাওয়া যায়নি', 'Nothing found');
+  String get savedResults => _t('নেট নেই, আগের সেভ করা ফল', 'Offline: saved results');
+  String get networkError => _t('ইন্টারনেট সংযোগ দেখুন', 'Check your connection');
+  String get offline => _t('অফলাইন ম্যাপ', 'Offline maps');
+  String get downloadArea => _t('স্ক্রিনের এলাকা নামান', 'Download this area');
+  String get zoomIn => _t('এলাকা বড়, আরও জুম করুন', 'Area too large, zoom in');
+  String get downloaded => _t('নামানো হয়েছে', 'Downloaded');
+  String get downloadFailed => _t('হয়নি, আবার চেষ্টা করুন', 'Failed, try again');
+  String get noFix => _t('অবস্থান পাওয়া যাচ্ছে না', 'Cannot get your location');
+
+  String category(String key) {
+    const names = {
+      'hospital': ('হাসপাতাল', 'Hospitals'),
+      'pharmacy': ('ফার্মেসি', 'Pharmacies'),
+      'police': ('থানা', 'Police'),
+      'atm': ('এটিএম', 'ATMs'),
+      'bank': ('ব্যাংক', 'Banks'),
+      'food': ('রেস্টুরেন্ট', 'Restaurants'),
+      'fuel': ('পাম্প', 'Fuel'),
+      'shop': ('সুপারশপ', 'Supermarkets'),
+      'park': ('পার্ক', 'Parks'),
+      'sight': ('দর্শনীয় স্থান', 'Attractions'),
+    };
+    final name = names[key];
+    return name == null ? key : _t(name.$1, name.$2);
+  }
 }
 
 final appStrings = ValueNotifier<Strings>(const Strings(true));

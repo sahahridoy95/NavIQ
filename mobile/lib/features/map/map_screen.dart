@@ -10,6 +10,9 @@ import '../../core/strings.dart';
 import '../../core/theme.dart';
 import '../alarm/alarm_bridge.dart';
 import '../alarm/alarm_logic.dart';
+import '../offline/offline_sheet.dart';
+import '../places/places.dart';
+import '../places/places_sheet.dart';
 import 'trip_panel.dart';
 
 const _style = 'https://tiles.openfreemap.org/styles/liberty';
@@ -33,11 +36,21 @@ class _MapScreenState extends State<MapScreen> {
   bool _tracking = false;
   bool _ringing = false;
   bool _tilted = false;
+  List<Place> _places = const [];
 
   Strings get s => appStrings.value;
 
   @override
+  void initState() {
+    super.initState();
+    appStrings.addListener(_onLanguage);
+  }
+
+  void _onLanguage() => setState(() {});
+
+  @override
   void dispose() {
+    appStrings.removeListener(_onLanguage);
     _positions?.cancel();
     _snooze?.cancel();
     super.dispose();
@@ -69,9 +82,54 @@ class _MapScreenState extends State<MapScreen> {
 
   Future<void> _goToMe() async {
     if (!await _ensureLocation()) return;
-    final p = await Geolocator.getCurrentPosition();
-    await _map?.animateCamera(
-        CameraUpdate.newLatLngZoom(LatLng(p.latitude, p.longitude), 15));
+    try {
+      final p = await Geolocator.getLastKnownPosition() ??
+          await Geolocator.getCurrentPosition(
+              locationSettings:
+                  const LocationSettings(timeLimit: Duration(seconds: 20)));
+      await _map?.animateCamera(
+          CameraUpdate.newLatLngZoom(LatLng(p.latitude, p.longitude), 15));
+    } catch (_) {
+      if (mounted) _say(s.noFix);
+    }
+  }
+
+  Future<void> _openPlaces() async {
+    final at = _map?.cameraPosition?.target ?? _dhaka;
+    LatLng from = at;
+    if (_located) {
+      try {
+        final p = await Geolocator.getLastKnownPosition();
+        if (p != null) from = LatLng(p.latitude, p.longitude);
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    final pick = await showModalBottomSheet<PlacesPick>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) =>
+          PlacesSheet(strings: s, lat: from.latitude, lon: from.longitude),
+    );
+    if (pick == null || !mounted) return;
+    final chosen = LatLng(pick.chosen.lat, pick.chosen.lon);
+    setState(() {
+      _places = pick.all;
+      if (!_tracking) _target = chosen;
+    });
+    await _drawTarget();
+    await _map?.animateCamera(CameraUpdate.newLatLngZoom(chosen, 14));
+  }
+
+  Future<void> _openOffline() async {
+    final bounds = await _map?.getVisibleRegion();
+    if (bounds == null || !mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) =>
+          OfflineSheet(strings: s, bounds: bounds, styleUrl: _style),
+    );
   }
 
   Future<void> _drawTarget() async {
@@ -80,6 +138,15 @@ class _MapScreenState extends State<MapScreen> {
     if (map == null) return;
     await map.clearFills();
     await map.clearCircles();
+    for (final place in _places) {
+      await map.addCircle(CircleOptions(
+        geometry: LatLng(place.lat, place.lon),
+        circleRadius: 5,
+        circleColor: '#0FB5A6',
+        circleStrokeColor: '#FFFFFF',
+        circleStrokeWidth: 2,
+      ));
+    }
     if (t == null) return;
     await map.addFill(FillOptions(
       geometry: [
@@ -165,7 +232,8 @@ class _MapScreenState extends State<MapScreen> {
           title: Text(s.help),
           content: Text(s.helpBody),
           actions: [
-            TextButton(
+            // A test during a trip would let "Stop" end the trip.
+            if (!_tracking) TextButton(
               onPressed: () async {
                 Navigator.pop(context);
                 await askNotifications();
@@ -192,6 +260,7 @@ class _MapScreenState extends State<MapScreen> {
             initialCameraPosition:
                 const CameraPosition(target: _dhaka, zoom: 11),
             myLocationEnabled: _located,
+            trackCameraPosition: true,
             onMapCreated: (c) => _map = c,
             onStyleLoadedCallback: () {
               _drawTarget();
@@ -222,6 +291,20 @@ class _MapScreenState extends State<MapScreen> {
                 Align(
                   alignment: Alignment.centerRight,
                   child: Column(children: [
+                    FloatingActionButton.small(
+                      heroTag: 'places',
+                      tooltip: s.search,
+                      onPressed: _openPlaces,
+                      child: const Icon(Icons.search),
+                    ),
+                    const SizedBox(height: 8),
+                    FloatingActionButton.small(
+                      heroTag: 'offline',
+                      tooltip: s.offline,
+                      onPressed: _openOffline,
+                      child: const Icon(Icons.download_for_offline),
+                    ),
+                    const SizedBox(height: 8),
                     FloatingActionButton.small(
                       heroTag: '3d',
                       onPressed: () {
@@ -261,7 +344,10 @@ class _MapScreenState extends State<MapScreen> {
                   onStop: _stop,
                   onSnooze: _snoozeAlarm,
                   onClear: () {
-                    setState(() => _target = null);
+                    setState(() {
+                      _target = null;
+                      _places = const [];
+                    });
                     _drawTarget();
                   },
                 ),
