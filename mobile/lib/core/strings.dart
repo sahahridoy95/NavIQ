@@ -47,6 +47,23 @@ class Strings {
   String get satellite => _t('স্যাটেলাইট ভিউ', 'Satellite view');
   String get emergency => _t('জরুরি নম্বর', 'Emergency numbers');
 
+  String get view3d => _t('থ্রিডি দৃশ্য', '3D view');
+  String get live => _t('লাইভ ট্র্যাকিং', 'Live tracking');
+  String get kmh => _t('কিমি/ঘণ্টা', 'km/h');
+  String get menu => _t('মেনু', 'Menu');
+  String get about => _t('অ্যাপ পরিচিতি', 'About');
+  String get developer => _t('ডেভেলপার', 'Developer');
+  String get checkUpdate => _t('আপডেট দেখুন', 'Check update');
+  String get updateReady => _t('নতুন আপডেট', 'New update');
+  String get updateNow => _t('আপডেট করুন', 'Update');
+  String get install => _t('ইনস্টল করুন', 'Install');
+  String get later => _t('পরে', 'Later');
+  String get downloading => _t('নামছে…', 'Downloading…');
+  String get upToDate => _t('কোনো নতুন আপডেট নেই', 'No new update');
+  String get allowInstall => _t(
+      'NavIQ-কে অ্যাপ ইনস্টলের অনুমতি দিয়ে ফিরে এসে আবার চাপুন',
+      'Allow NavIQ to install apps, then come back and press again');
+
   String get route => _t('রাস্তা দেখুন', 'Directions');
   String get routeFailed => _t('রাস্তা পাওয়া গেল না', 'Could not get a route');
 

@@ -29,11 +29,23 @@ android {
         versionName = flutter.versionName
     }
 
+    // CI provides the permanent key; without it builds use the debug key.
+    val keystore = System.getenv("NAVIQ_KEYSTORE")
+    if (keystore != null) {
+        signingConfigs {
+            create("naviq") {
+                storeFile = file(keystore)
+                storeType = "PKCS12"
+                storePassword = System.getenv("SIGNING_PASSWORD").trim()
+                keyAlias = "naviq"
+                keyPassword = System.getenv("SIGNING_PASSWORD").trim()
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (keystore != null) "naviq" else "debug")
         }
     }
 }
@@ -42,6 +54,10 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+dependencies {
+    implementation("androidx.core:core:1.13.1")
 }
 
 flutter {

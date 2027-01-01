@@ -12,12 +12,16 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
+import android.provider.Settings
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.security.MessageDigest
 
 class MainActivity : FlutterActivity() {
     private var player: MediaPlayer? = null
@@ -38,6 +42,11 @@ class MainActivity : FlutterActivity() {
                     } catch (e: ActivityNotFoundException) {
                         return@setMethodCallHandler result.error("no_dialer", e.message, null)
                     }
+                    "install" -> return@setMethodCallHandler try {
+                        result.success(install(call.argument<String>("path")!!, call.argument<String>("sha256")!!))
+                    } catch (e: Exception) {
+                        result.error("install", e.message, null)
+                    }
                     "moveToBack" -> moveTaskToBack(true)
                     "askNotifications" -> if (Build.VERSION.SDK_INT >= 33) {
                         requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
@@ -46,6 +55,34 @@ class MainActivity : FlutterActivity() {
                 }
                 result.success(null)
             }
+    }
+
+    /** Checks the download, then hands it to Android's installer. */
+    private fun install(path: String, sha256: String): String {
+        val file = File(path)
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(65536)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        if (digest.digest().joinToString("") { "%02x".format(it) } != sha256) return "corrupt"
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+            )
+            return "permission"
+        }
+        val uri = FileProvider.getUriForFile(this, "$packageName.updates", file)
+        startActivity(
+            Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        )
+        return "ok"
     }
 
     private fun ring(title: String) {

@@ -12,6 +12,11 @@ import '../../core/theme.dart';
 import '../alarm/alarm_bridge.dart';
 import '../alarm/alarm_logic.dart';
 import '../emergency/emergency_sheet.dart';
+import '../live/live_hud.dart';
+import '../menu/about_sheet.dart';
+import '../menu/menu_drawer.dart';
+import '../update/update_dialog.dart';
+import '../update/update_service.dart';
 import '../offline/offline_sheet.dart';
 import '../places/places.dart';
 import '../places/places_sheet.dart';
@@ -42,6 +47,13 @@ class _MapScreenState extends State<MapScreen> {
   bool _tilted = false;
   bool _satellite = false;
   bool _centred = false;
+  final _scaffold = GlobalKey<ScaffoldState>();
+  bool _follow = false;
+  final List<LatLng> _trail = [];
+  Line? _trailLine;
+  double _speed = 0;
+  double _travelled = 0;
+  Update? _update;
   List<Place> _places = const [];
   RouteResult? _route;
   Weather? _weather;
@@ -53,7 +65,103 @@ class _MapScreenState extends State<MapScreen> {
   void initState() {
     super.initState();
     appStrings.addListener(_onLanguage);
+    _findUpdate(silent: true);
   }
+
+  Future<void> _findUpdate({bool silent = false}) async {
+    try {
+      final update = await checkUpdate();
+      if (!mounted) return;
+      setState(() => _update = update);
+      if (silent) return;
+      if (update == null) {
+        _say(s.upToDate);
+      } else {
+        _showUpdate(update);
+      }
+    } catch (_) {
+      // No release file yet, or no network.
+      if (!silent && mounted) _say(s.upToDate);
+    }
+  }
+
+  void _showUpdate(Update update) => showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => UpdateDialog(strings: s, update: update),
+      );
+
+  void _setTilt(bool on) {
+    setState(() => _tilted = on);
+    _map?.animateCamera(CameraUpdate.tiltTo(on ? 60 : 0));
+  }
+
+  Future<void> _setFollow(bool on) async {
+    if (!on) {
+      setState(() => _follow = false);
+      return;
+    }
+    if (!await _ensureLocation() || !mounted) return;
+    _trail.clear();
+    final line = _trailLine;
+    _trailLine = null;
+    if (line != null) await _map?.removeLine(line);
+    // Set the view first: moving the camera afterwards would end following.
+    await _map?.animateCamera(CameraUpdate.zoomTo(17));
+    await _map?.animateCamera(CameraUpdate.tiltTo(55));
+    if (!mounted) return;
+    setState(() {
+      _follow = true;
+      _tilted = true;
+      _speed = 0;
+      _travelled = 0;
+    });
+  }
+
+  Future<void> _onLocation(UserLocation at) async {
+    if (!_follow || !mounted) return;
+    setState(() => _speed = at.speed ?? 0);
+    if ((at.horizontalAccuracy ?? 999) > 50) return;
+    final p = at.position;
+    if (_trail.isNotEmpty) {
+      final last = _trail.last;
+      final step = distanceM(
+          last.latitude, last.longitude, p.latitude, p.longitude);
+      if (step < 8) return;
+      setState(() => _travelled += step);
+    }
+    _trail.add(p);
+    await _drawTrail();
+  }
+
+  Future<void> _drawTrail() async {
+    final map = _map;
+    if (map == null || _trail.length < 2) return;
+    final options = LineOptions(
+        geometry: List.of(_trail), lineColor: '#E5484D', lineWidth: 4);
+    try {
+      final line = _trailLine;
+      if (line == null) {
+        _trailLine = await map.addLine(options);
+      } else {
+        await map.updateLine(line, options);
+      }
+    } catch (_) {
+      _trailLine = null; // Style is reloading; drawn again on load.
+    }
+  }
+
+  void _openAbout() => showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: AboutCard(strings: s),
+          ),
+        ),
+      );
 
   void _onLanguage() => setState(() {});
 
@@ -167,6 +275,8 @@ class _MapScreenState extends State<MapScreen> {
     await map.clearFills();
     await map.clearCircles();
     await map.clearLines();
+    _trailLine = null;
+    await _drawTrail();
     final route = _route;
     if (route != null) {
       await map.addLine(LineOptions(
@@ -326,6 +436,23 @@ class _MapScreenState extends State<MapScreen> {
         if (!didPop) moveToBack();
       },
       child: Scaffold(
+        key: _scaffold,
+        drawer: MenuDrawer(
+          strings: s,
+          satellite: _satellite,
+          tilted: _tilted,
+          following: _follow,
+          onSatellite: (v) => setState(() => _satellite = v),
+          onTilt: _setTilt,
+          onFollow: _setFollow,
+          onLanguage: setLanguage,
+          onSearch: _openPlaces,
+          onOffline: _openOffline,
+          onEmergency: _openEmergency,
+          onHelp: _help,
+          onUpdate: _findUpdate,
+          onAbout: _openAbout,
+        ),
         body: Stack(children: [
           MapLibreMap(
             styleString: _satellite ? satelliteStyle : _style,
@@ -333,6 +460,14 @@ class _MapScreenState extends State<MapScreen> {
                 const CameraPosition(target: _dhaka, zoom: 11),
             myLocationEnabled: _located,
             trackCameraPosition: true,
+            myLocationTrackingMode: _follow
+                ? MyLocationTrackingMode.trackingGps
+                : MyLocationTrackingMode.none,
+            myLocationRenderMode: _follow
+                ? MyLocationRenderMode.gps
+                : MyLocationRenderMode.normal,
+            onUserLocationUpdated: _onLocation,
+            onCameraTrackingDismissed: () => setState(() => _follow = false),
             onMapCreated: (c) => _map = c,
             onStyleLoadedCallback: _onStyleLoaded,
             onMapLongClick: (Point<double> _, LatLng p) => _pick(p),
@@ -342,20 +477,43 @@ class _MapScreenState extends State<MapScreen> {
               padding: const EdgeInsets.all(12),
               child: Column(children: [
                 Material(
-                  elevation: 3,
+                  elevation: 6,
                   borderRadius: BorderRadius.circular(28),
-                  color: scheme.surface.withValues(alpha: 0.94),
-                  child: ListTile(
-                    leading: const Icon(Icons.public, color: teal),
-                    title: const Text('NavIQ',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: Text(s.slogan),
-                    trailing: TextButton(
-                      onPressed: () => setLanguage(!s.bn),
-                      child: Text(s.bn ? 'EN' : 'বাং'),
+                  color: scheme.surface.withValues(alpha: 0.96),
+                  child: Row(children: [
+                    IconButton(
+                      tooltip: s.menu,
+                      onPressed: () => _scaffold.currentState?.openDrawer(),
+                      icon: const Icon(Icons.menu, color: teal),
+                    ),
+                    Expanded(
+                      child: InkWell(
+                        onTap: _openPlaces,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          child: Text(s.search),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: s.search,
+                      onPressed: _openPlaces,
+                      icon: const Icon(Icons.search),
+                    ),
+                  ]),
+                ),
+                if (_update != null)
+                  Card(
+                    color: amber,
+                    child: ListTile(
+                      leading: const Icon(Icons.system_update, color: navy),
+                      title: Text('${s.updateReady} ${_update!.version}',
+                          style: const TextStyle(color: navy)),
+                      onTap: () => _showUpdate(_update!),
                     ),
                   ),
-                ),
+                if (_follow)
+                  LiveHud(strings: this.s, speed: _speed, travelled: _travelled),
                 if (_satellite)
                   Card(
                     child: Padding(
@@ -373,37 +531,6 @@ class _MapScreenState extends State<MapScreen> {
                   reverse: true,
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
                     FloatingActionButton.small(
-                      heroTag: 'places',
-                      tooltip: s.search,
-                      onPressed: _openPlaces,
-                      child: const Icon(Icons.search),
-                    ),
-                    const SizedBox(height: 8),
-                    FloatingActionButton.small(
-                      heroTag: 'offline',
-                      tooltip: s.offline,
-                      onPressed: _openOffline,
-                      child: const Icon(Icons.download_for_offline),
-                    ),
-                    const SizedBox(height: 8),
-                    FloatingActionButton.small(
-                      heroTag: '3d',
-                      onPressed: () {
-                        _tilted = !_tilted;
-                        _map?.animateCamera(
-                            CameraUpdate.tiltTo(_tilted ? 60 : 0));
-                      },
-                      child: const Icon(Icons.threed_rotation),
-                    ),
-                    const SizedBox(height: 8),
-                    FloatingActionButton.small(
-                      heroTag: 'satellite',
-                      tooltip: s.satellite,
-                      onPressed: () => setState(() => _satellite = !_satellite),
-                      child: Icon(_satellite ? Icons.map : Icons.satellite_alt),
-                    ),
-                    const SizedBox(height: 8),
-                    FloatingActionButton.small(
                       heroTag: 'emergency',
                       tooltip: s.emergency,
                       backgroundColor: Colors.red.shade700,
@@ -413,9 +540,11 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                     const SizedBox(height: 8),
                     FloatingActionButton.small(
-                      heroTag: 'help',
-                      onPressed: _help,
-                      child: const Icon(Icons.help_outline),
+                      heroTag: 'follow',
+                      tooltip: s.live,
+                      backgroundColor: _follow ? amber : null,
+                      onPressed: () => _setFollow(!_follow),
+                      child: const Icon(Icons.navigation),
                     ),
                     const SizedBox(height: 8),
                     FloatingActionButton(

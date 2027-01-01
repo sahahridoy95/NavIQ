@@ -10,3 +10,9 @@ Future<void> askNotifications() => _channel.invokeMethod('askNotifications');
 Future<void> moveToBack() => _channel.invokeMethod('moveToBack');
 Future<void> dial(String number) =>
     _channel.invokeMethod('dial', {'number': number});
+
+/// Returns 'ok', 'permission' (settings opened) or 'corrupt'.
+Future<String> installApk(String path, String sha256) async =>
+    await _channel.invokeMethod<String>(
+        'install', {'path': path, 'sha256': sha256}) ??
+    'corrupt';

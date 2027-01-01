@@ -3,10 +3,12 @@ import 'dart:convert';
 import 'package:app/core/strings.dart';
 import 'package:app/features/alarm/alarm_logic.dart';
 import 'package:app/features/emergency/emergency_sheet.dart';
+import 'package:app/features/live/live_hud.dart';
 import 'package:app/features/map/satellite_style.dart';
 import 'package:app/features/offline/offline_rules.dart';
 import 'package:app/features/places/places.dart';
 import 'package:app/features/route/route_service.dart';
+import 'package:app/features/update/update_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -80,5 +82,18 @@ void main() {
     expect(emergencyNumbers.map((e) => e.$1), containsAll(['999', '102']));
     final style = jsonDecode(satelliteStyle) as Map;
     expect((style['layers'] as List).single['source'], 'satellite');
+  });
+
+  test('update is offered only for a newer build', () {
+    const json = '{"build":9,"version":"2027.01.02","arm64":"u64",'
+        '"arm64_sha256":"h64","arm32":"u32","arm32_sha256":"h32"}';
+    expect(parseUpdate(json, 9, arm64: true), isNull);
+    expect(parseUpdate(json, 8, arm64: true)!.url, 'u64');
+    expect(parseUpdate(json, 8, arm64: false)!.sha256, 'h32');
+  });
+
+  test('travel mode follows speed', () {
+    expect([0.0, 1.4, 4.0, 15.0].map(travelMode),
+        ['still', 'walk', 'cycle', 'vehicle']);
   });
 }

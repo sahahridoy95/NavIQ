@@ -47,21 +47,46 @@ jobs:
 
       - name: Check and build
         working-directory: mobile
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
+          DATE=$(TZ=Asia/Dhaka date +%Y.%m.%d)
+          echo "DATE=$DATE" >> "$GITHUB_ENV"
+          if [ -n "$SIGNING_KEY" ]; then
+            printf '%s' "$SIGNING_KEY" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/naviq.p12"
+            export NAVIQ_KEYSTORE="$RUNNER_TEMP/naviq.p12"
+            echo "SIGNED=1" >> "$GITHUB_ENV"
+          fi
           flutter pub get
           flutter analyze --no-fatal-infos
           flutter test
           flutter build apk --release --split-per-abi \
-            --build-number=${{ github.run_number }}
+            --build-name="$DATE" \
+            --build-number=${{ github.run_number }} \
+            --dart-define=BUILD=${{ github.run_number }} \
+            --dart-define=VERSION="$DATE"
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           OUT=mobile/build/app/outputs/flutter-apk
-          cp $OUT/app-arm64-v8a-release.apk NavIQ-arm64.apk
-          cp $OUT/app-armeabi-v7a-release.apk NavIQ-arm32.apk
-          gh release create "build-${{ github.run_number }}" NavIQ-arm64.apk NavIQ-arm32.apk \
-            --title "NavIQ build ${{ github.run_number }}" \
-            --notes "Test build. Uninstall the previous test build before installing." \
-            --latest
+          TAG="v$DATE-${{ github.run_number }}"
+          A64="NavIQ-$DATE-arm64.apk"
+          A32="NavIQ-$DATE-arm32.apk"
+          cp $OUT/app-arm64-v8a-release.apk "$A64"
+          cp $OUT/app-armeabi-v7a-release.apk "$A32"
+          FILES=("$A64" "$A32")
+          NOTES="Test build with a temporary key. Uninstall the previous build first."
+          # In-app update is only offered for builds signed with the permanent key.
+          if [ -n "$SIGNED" ]; then
+            BASE="${{ github.server_url }}/${{ github.repository }}/releases/download/$TAG"
+            jq -n --argjson build ${{ github.run_number }} --arg version "$DATE" \
+              --arg a64 "$BASE/$A64" --arg h64 "$(sha256sum "$A64" | cut -d' ' -f1)" \
+              --arg a32 "$BASE/$A32" --arg h32 "$(sha256sum "$A32" | cut -d' ' -f1)" \
+              '{build:$build,version:$version,arm64:$a64,arm64_sha256:$h64,arm32:$a32,arm32_sha256:$h32}' > version.json
+            FILES+=(version.json)
+            NOTES="Signed build. Updates from inside the app."
+          fi
+          gh release create "$TAG" "${FILES[@]}" --title "NavIQ $DATE" --notes "$NOTES" --latest
