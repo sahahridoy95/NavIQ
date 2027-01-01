@@ -8,3 +8,5 @@ Future<void> ring(String title) =>
 Future<void> stopRing() => _channel.invokeMethod('stop');
 Future<void> askNotifications() => _channel.invokeMethod('askNotifications');
 Future<void> moveToBack() => _channel.invokeMethod('moveToBack');
+Future<void> dial(String number) =>
+    _channel.invokeMethod('dial', {'number': number});

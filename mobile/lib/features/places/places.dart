@@ -59,14 +59,24 @@ List<Place> parseNominatim(String body) => [
             double.parse('${e['lon']}')),
     ];
 
-Future<List<Place>> searchPlaces(String text, bool bn) async =>
-    parseNominatim(await httpText(Uri.https(
-        'nominatim.openstreetmap.org', '/search', {
+Uri searchUri(String text, bool bn, {String? country}) =>
+    Uri.https('nominatim.openstreetmap.org', '/search', {
       'q': text,
       'format': 'jsonv2',
       'limit': '15',
       'accept-language': bn ? 'bn,en' : 'en',
-    })));
+      if (country != null) 'countrycodes': country,
+    });
+
+/// Bangladesh first; the rest of the world only when nothing matches there.
+Future<List<Place>> searchPlaces(String text, bool bn) async {
+  final local = parseNominatim(
+      await httpText(searchUri(text, bn, country: 'bd')));
+  if (local.isNotEmpty) return local;
+  // Nominatim allows at most one request a second.
+  await Future<void>.delayed(const Duration(milliseconds: 1100));
+  return parseNominatim(await httpText(searchUri(text, bn)));
+}
 
 Future<File> _cacheFile(String category) async {
   final dir = await getApplicationSupportDirectory();

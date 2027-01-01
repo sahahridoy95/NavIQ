@@ -1,5 +1,6 @@
 package com.naviq.app
 
+import android.content.ActivityNotFoundException
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,6 +11,7 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -28,6 +30,14 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "ring" -> ring(call.argument<String>("title") ?: "NavIQ")
                     "stop" -> silence()
+                    // Opens the dialer only; the user presses call.
+                    "dial" -> try {
+                        startActivity(
+                            Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + call.argument<String>("number")))
+                        )
+                    } catch (e: ActivityNotFoundException) {
+                        return@setMethodCallHandler result.error("no_dialer", e.message, null)
+                    }
                     "moveToBack" -> moveTaskToBack(true)
                     "askNotifications" -> if (Build.VERSION.SDK_INT >= 33) {
                         requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)

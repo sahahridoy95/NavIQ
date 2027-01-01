@@ -44,6 +44,9 @@ class Strings {
   String get downloadFailed => _t('হয়নি, আবার চেষ্টা করুন', 'Failed, try again');
   String get noFix => _t('অবস্থান পাওয়া যাচ্ছে না', 'Cannot get your location');
 
+  String get satellite => _t('স্যাটেলাইট ভিউ', 'Satellite view');
+  String get emergency => _t('জরুরি নম্বর', 'Emergency numbers');
+
   String get route => _t('রাস্তা দেখুন', 'Directions');
   String get routeFailed => _t('রাস্তা পাওয়া গেল না', 'Could not get a route');
 

@@ -1,5 +1,9 @@
+import 'dart:convert';
+
 import 'package:app/core/strings.dart';
 import 'package:app/features/alarm/alarm_logic.dart';
+import 'package:app/features/emergency/emergency_sheet.dart';
+import 'package:app/features/map/satellite_style.dart';
 import 'package:app/features/offline/offline_rules.dart';
 import 'package:app/features/places/places.dart';
 import 'package:app/features/route/route_service.dart';
@@ -63,5 +67,18 @@ void main() {
   test('both languages have the slogan', () {
     expect(const Strings(true).slogan, 'প্রতিটি পথের সঙ্গী');
     expect(const Strings(false).slogan, isNotEmpty);
+  });
+
+  test('search prefers Bangladesh', () {
+    expect(searchUri('x', true, country: 'bd').queryParameters['countrycodes'],
+        'bd');
+    expect(searchUri('x', true).queryParameters.containsKey('countrycodes'),
+        isFalse);
+  });
+
+  test('emergency numbers and satellite style are well formed', () {
+    expect(emergencyNumbers.map((e) => e.$1), containsAll(['999', '102']));
+    final style = jsonDecode(satelliteStyle) as Map;
+    expect((style['layers'] as List).single['source'], 'satellite');
   });
 }

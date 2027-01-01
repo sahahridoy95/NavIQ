@@ -6,14 +6,17 @@ import 'package:geolocator/geolocator.dart';
 import 'package:geolocator_android/geolocator_android.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
+import '../../core/language.dart';
 import '../../core/strings.dart';
 import '../../core/theme.dart';
 import '../alarm/alarm_bridge.dart';
 import '../alarm/alarm_logic.dart';
+import '../emergency/emergency_sheet.dart';
 import '../offline/offline_sheet.dart';
 import '../places/places.dart';
 import '../places/places_sheet.dart';
 import '../route/route_service.dart';
+import 'satellite_style.dart';
 import 'trip_panel.dart';
 
 const _style = 'https://tiles.openfreemap.org/styles/liberty';
@@ -37,6 +40,8 @@ class _MapScreenState extends State<MapScreen> {
   bool _tracking = false;
   bool _ringing = false;
   bool _tilted = false;
+  bool _satellite = false;
+  bool _centred = false;
   List<Place> _places = const [];
   RouteResult? _route;
   Weather? _weather;
@@ -138,6 +143,22 @@ class _MapScreenState extends State<MapScreen> {
           OfflineSheet(strings: s, bounds: bounds, styleUrl: _style),
     );
   }
+
+  void _onStyleLoaded() {
+    _drawTarget();
+    // Only on first load: switching to satellite must not move the camera.
+    if (!_centred) {
+      _centred = true;
+      _goToMe();
+    }
+  }
+
+  void _openEmergency() => showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => EmergencySheet(strings: s),
+      );
 
   Future<void> _drawTarget() async {
     final map = _map;
@@ -307,16 +328,13 @@ class _MapScreenState extends State<MapScreen> {
       child: Scaffold(
         body: Stack(children: [
           MapLibreMap(
-            styleString: _style,
+            styleString: _satellite ? satelliteStyle : _style,
             initialCameraPosition:
                 const CameraPosition(target: _dhaka, zoom: 11),
             myLocationEnabled: _located,
             trackCameraPosition: true,
             onMapCreated: (c) => _map = c,
-            onStyleLoadedCallback: () {
-              _drawTarget();
-              _goToMe();
-            },
+            onStyleLoadedCallback: _onStyleLoaded,
             onMapLongClick: (Point<double> _, LatLng p) => _pick(p),
           ),
           SafeArea(
@@ -333,11 +351,20 @@ class _MapScreenState extends State<MapScreen> {
                         style: TextStyle(fontWeight: FontWeight.bold)),
                     subtitle: Text(s.slogan),
                     trailing: TextButton(
-                      onPressed: () => appStrings.value = Strings(!s.bn),
+                      onPressed: () => setLanguage(!s.bn),
                       child: Text(s.bn ? 'EN' : 'বাং'),
                     ),
                   ),
                 ),
+                if (_satellite)
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
+                      child: Text(satelliteCredit,
+                          style: Theme.of(context).textTheme.labelSmall),
+                    ),
+                  ),
                 // Scrolls instead of overflowing when the panel is tall.
                 Expanded(
                   child: Align(
@@ -367,6 +394,22 @@ class _MapScreenState extends State<MapScreen> {
                             CameraUpdate.tiltTo(_tilted ? 60 : 0));
                       },
                       child: const Icon(Icons.threed_rotation),
+                    ),
+                    const SizedBox(height: 8),
+                    FloatingActionButton.small(
+                      heroTag: 'satellite',
+                      tooltip: s.satellite,
+                      onPressed: () => setState(() => _satellite = !_satellite),
+                      child: Icon(_satellite ? Icons.map : Icons.satellite_alt),
+                    ),
+                    const SizedBox(height: 8),
+                    FloatingActionButton.small(
+                      heroTag: 'emergency',
+                      tooltip: s.emergency,
+                      backgroundColor: Colors.red.shade700,
+                      foregroundColor: Colors.white,
+                      onPressed: _openEmergency,
+                      child: const Icon(Icons.sos),
                     ),
                     const SizedBox(height: 8),
                     FloatingActionButton.small(
