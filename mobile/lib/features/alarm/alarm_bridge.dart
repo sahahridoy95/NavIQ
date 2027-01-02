@@ -24,5 +24,8 @@ Future<bool> saveToDownloads(String name, String content) async =>
 
 Future<void> openUrl(String url) =>
     _channel.invokeMethod('openUrl', {'url': url});
+/// Opens the SMS app with the message ready; the user presses send.
+Future<void> composeSms(List<String> numbers, String body) =>
+    _channel.invokeMethod('sms', {'to': numbers.join(';'), 'body': body});
 Future<void> shareText(String text) =>
     _channel.invokeMethod('share', {'text': text});

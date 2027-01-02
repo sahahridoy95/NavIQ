@@ -7,17 +7,26 @@ import '../../core/http.dart';
 
 /// OpenStreetMap search (Nominatim, on submit only) and nearby (Overpass).
 class Place {
-  const Place(this.name, this.nameBn, this.lat, this.lon);
-  final String name, nameBn;
+  const Place(this.name, this.nameBn, this.lat, this.lon,
+      {this.kind = '', this.phone = ''});
+  final String name, nameBn, kind, phone;
   final double lat, lon;
 
+  /// Empty when the map has no name; the screen then shows the category.
   String label(bool bn) => bn && nameBn.isNotEmpty ? nameBn : name;
 
-  Map<String, Object> toJson() =>
-      {'name': name, 'nameBn': nameBn, 'lat': lat, 'lon': lon};
+  Map<String, Object> toJson() => {
+        'name': name,
+        'nameBn': nameBn,
+        'lat': lat,
+        'lon': lon,
+        'kind': kind,
+        'phone': phone,
+      };
 
   static Place fromJson(Map<String, dynamic> j) => Place(j['name'] as String,
-      j['nameBn'] as String, j['lat'] as double, j['lon'] as double);
+      j['nameBn'] as String, j['lat'] as double, j['lon'] as double,
+      kind: '${j['kind'] ?? ''}', phone: '${j['phone'] ?? ''}');
 }
 
 /// Category key to OSM tag filter.
@@ -38,13 +47,25 @@ const categories = <String, String>{
   'hotel': '"tourism"="hotel"',
   'prayer': '"amenity"="place_of_worship"',
   'school': '"amenity"="school"',
+  'fire': '"amenity"="fire_station"',
+  'clinic': '"amenity"="clinic"',
+  'market': '"amenity"="marketplace"',
+  'grocery': '"shop"~"^(convenience|general|grocery)$"',
+  'mall': '"shop"="mall"',
+  'toilet': '"amenity"="toilets"',
+  'post': '"amenity"="post_office"',
+  'parking': '"amenity"="parking"',
 };
 
-String overpassQuery(String filter, double lat, double lon) =>
-    '[out:json][timeout:20];nwr(around:3000,$lat,$lon)[$filter];'
-    'out center 40;';
+/// Kinds that are useful even when OpenStreetMap has no name for them.
+const _namelessOk = {'atm', 'toilet', 'parking', 'fuel'};
 
-List<Place> parseOverpass(String body) {
+String overpassQuery(String filter, double lat, double lon,
+        [int radius = 3000]) =>
+    '[out:json][timeout:20];nwr(around:$radius,$lat,$lon)[$filter];'
+    'out center 150;';
+
+List<Place> parseOverpass(String body, [String kind = '']) {
   final elements = (jsonDecode(body) as Map)['elements'] as List;
   final places = <Place>[];
   for (final e in elements.cast<Map<String, dynamic>>()) {
@@ -52,9 +73,12 @@ List<Place> parseOverpass(String body) {
     final at = (e['center'] as Map?) ?? e;
     final lat = at['lat'], lon = at['lon'];
     final name = '${tags['name'] ?? tags['name:en'] ?? tags['operator'] ?? ''}';
-    if (name.isEmpty || lat is! num || lon is! num) continue;
+    if (name.isEmpty && !_namelessOk.contains(kind)) continue;
+    if (lat is! num || lon is! num) continue;
+    final phone = '${tags['phone'] ?? tags['contact:phone'] ?? ''}';
     places.add(Place(
-        name, '${tags['name:bn'] ?? ''}', lat.toDouble(), lon.toDouble()));
+        name, '${tags['name:bn'] ?? ''}', lat.toDouble(), lon.toDouble(),
+        kind: kind, phone: phone.split(';').first.trim()));
   }
   return places;
 }
@@ -93,10 +117,16 @@ Future<File> _cacheFile(String category) async {
 Future<(List<Place>, bool saved)> nearby(
     String category, double lat, double lon) async {
   try {
-    final query = overpassQuery(categories[category]!, lat, lon);
-    final places = parseOverpass(await httpText(
-        Uri.https('overpass-api.de', '/api/interpreter'),
-        form: 'data=${Uri.encodeQueryComponent(query)}'));
+    var places = <Place>[];
+    // Look close first, then wider where little is mapped.
+    for (final radius in const [3000, 15000]) {
+      final query = overpassQuery(categories[category]!, lat, lon, radius);
+      places = parseOverpass(
+          await httpText(Uri.https('overpass-api.de', '/api/interpreter'),
+              form: 'data=${Uri.encodeQueryComponent(query)}'),
+          category);
+      if (places.isNotEmpty) break;
+    }
     final file = await _cacheFile(category);
     await file.writeAsString(jsonEncode([for (final p in places) p.toJson()]));
     return (places, false);

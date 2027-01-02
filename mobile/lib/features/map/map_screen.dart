@@ -22,10 +22,15 @@ import '../menu/menu_drawer.dart';
 import '../update/update_dialog.dart';
 import '../update/update_service.dart';
 import '../offline/offline_sheet.dart';
+import '../emergency/sos_contacts.dart';
+import '../places/category_style.dart';
+import '../places/place_card.dart';
 import '../places/places.dart';
 import '../places/places_sheet.dart';
 import '../route/route_service.dart';
+import '../share/live_share.dart';
 import '../track/gpx.dart';
+import '../weather/weather.dart';
 import 'map_style.dart';
 import 'satellite_style.dart';
 import 'trip_panel.dart';
@@ -55,7 +60,11 @@ class _MapScreenState extends State<MapScreen> {
   bool _showReports = true;
   List<Report> _reports = const [];
   DateTime _reportsAt = DateTime(0);
-  String? _placeKind;
+  LiveShare? _share;
+  bool _startingShare = false;
+  DateTime _sharedAt = DateTime(0);
+  Weather? _here;
+  DateTime _hereAt = DateTime(0);
   bool _drawing = false;
   bool _redraw = false;
   Timer? _watchdog;
@@ -222,6 +231,8 @@ class _MapScreenState extends State<MapScreen> {
     _positions?.cancel();
     _snooze?.cancel();
     _watchdog?.cancel();
+    final share = _share;
+    if (share != null) stopShare(share).catchError((_) {});
     super.dispose();
   }
 
@@ -261,6 +272,7 @@ class _MapScreenState extends State<MapScreen> {
           target: LatLng(p.latitude, p.longitude),
           zoom: 15.5,
           tilt: _tilted ? 50 : 0)));
+      _loadHere(p.latitude, p.longitude);
     } catch (_) {
       if (mounted) _say(s.noFix);
     }
@@ -290,14 +302,203 @@ class _MapScreenState extends State<MapScreen> {
     final chosen = LatLng(pick.chosen.lat, pick.chosen.lon);
     setState(() {
       _places = pick.all;
-      _placeKind = category;
       if (!_tracking) {
         _target = chosen;
         _resetRoute();
       }
     });
     await _drawTarget();
-    await _map?.animateCamera(CameraUpdate.newLatLngZoom(chosen, 14));
+    await _map?.animateCamera(CameraUpdate.newLatLngZoom(chosen, 15));
+  }
+
+  Future<void> _loadHere(double lat, double lon) async {
+    if (DateTime.now().difference(_hereAt).inMinutes < 10) return;
+    _hereAt = DateTime.now();
+    try {
+      final w = await fetchWeather(lat, lon);
+      if (mounted) setState(() => _here = w);
+    } catch (_) {
+      _hereAt = DateTime(0); // Offline: try again next time.
+    }
+  }
+
+  /// Current position, else the last known one (flagged as old), else null.
+  Future<(Position, bool old)?> _position() async {
+    if (!await _ensureLocation()) return null;
+    try {
+      return (
+        await Geolocator.getCurrentPosition(
+            locationSettings:
+                const LocationSettings(timeLimit: Duration(seconds: 8))),
+        false
+      );
+    } catch (_) {
+      final last = await Geolocator.getLastKnownPosition();
+      return last == null ? null : (last, true);
+    }
+  }
+
+  Future<void> _openWeather() async {
+    var at = _map?.cameraPosition?.target ?? _dhaka;
+    if (_located) {
+      try {
+        final p = await Geolocator.getLastKnownPosition();
+        if (p != null) at = LatLng(p.latitude, p.longitude);
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) =>
+          WeatherSheet(strings: s, lat: at.latitude, lon: at.longitude),
+    );
+  }
+
+  /// Starts a live share (or returns the running one); null when it cannot.
+  Future<LiveShare?> _beginShare() async {
+    if (_share != null) return _share;
+    if (!liveShareEnabled || _startingShare) return null;
+    if (!await _ensureLocation()) return null;
+    _startingShare = true;
+    try {
+      await askNotifications();
+      final share = await startShare();
+      if (!mounted) return null;
+      setState(() => _share = share);
+      _sharedAt = DateTime(0);
+      // While a trip runs the stream is already open and keeps running.
+      await _syncStream();
+      final known = await Geolocator.getLastKnownPosition();
+      if (known != null) await _push(known.latitude, known.longitude);
+      return share;
+    } catch (_) {
+      return null;
+    } finally {
+      _startingShare = false;
+    }
+  }
+
+  Future<void> _push(double lat, double lon) async {
+    final share = _share;
+    if (share == null) return;
+    if (DateTime.now().difference(_sharedAt).inSeconds < 15) return;
+    _sharedAt = DateTime.now();
+    try {
+      if (!await updateShare(share, lat, lon) && _share == share) {
+        if (mounted) _say(s.shareEnded);
+        await _endShare();
+      }
+    } catch (_) {} // No network: the next fix tries again.
+  }
+
+  Future<void> _endShare() async {
+    final share = _share;
+    if (share == null || !mounted) return;
+    setState(() => _share = null);
+    await _syncStream();
+    try {
+      await stopShare(share);
+    } catch (_) {} // It expires by itself.
+  }
+
+  Future<void> _sendLiveLink() async {
+    final share = await _beginShare();
+    if (share == null) {
+      if (mounted) _say(s.shareFailed);
+      return;
+    }
+    await shareText('${s.liveShare}: ${share.link}');
+  }
+
+  Future<void> _sendLocation() async {
+    final at = await _position();
+    if (at == null) {
+      if (mounted) _say(s.noFix);
+      return;
+    }
+    await shareText(
+        '${s.myLocation}: ${mapLink(at.$1.latitude, at.$1.longitude)}');
+  }
+
+  void _openShare() => showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (sheet) => SafeArea(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            ListTile(
+              leading: const IconBadge(Icons.my_location),
+              title: Text(s.myLocation),
+              onTap: () {
+                Navigator.pop(sheet);
+                _sendLocation();
+              },
+            ),
+            if (liveShareEnabled)
+              ListTile(
+                leading: const IconBadge(Icons.share_location),
+                title: Text(s.liveShare),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  _sendLiveLink();
+                },
+              ),
+          ]),
+        ),
+      );
+
+  Future<void> _sos(List<String> numbers) async {
+    // Position and live link first: the SMS app then covers this screen.
+    final at = await _position();
+    final share = await _beginShare();
+    final message = sosMessage(s.bn,
+        lat: at?.$1.latitude,
+        lon: at?.$1.longitude,
+        old: at?.$2 ?? false,
+        live: share?.link);
+    try {
+      if (numbers.isEmpty) {
+        await shareText(message);
+      } else {
+        await composeSms(numbers, message);
+      }
+    } catch (_) {
+      await shareText(message);
+    }
+  }
+
+  void _onSymbol(Symbol symbol) {
+    final data = symbol.data;
+    if (data == null) return;
+    final kind = data['report'];
+    if (kind != null) {
+      final info = reportKinds[kind];
+      if (info != null) _say(s.bn ? info.$3 : info.$4);
+      return;
+    }
+    final place = Place.fromJson(Map<String, dynamic>.from(data));
+    _openCard(place);
+  }
+
+  Future<void> _openCard(Place place) async {
+    double? metres;
+    try {
+      final me =
+          _located ? await Geolocator.getLastKnownPosition() : null;
+      if (me != null) {
+        metres = distanceM(me.latitude, me.longitude, place.lat, place.lon);
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => PlaceCard(strings: s, place: place, metres: metres),
+    );
+    if (action != 'go' || !mounted || _tracking) return;
+    _pick(LatLng(place.lat, place.lon));
+    await _showRoute('car');
   }
 
   Future<void> _openOffline() async {
@@ -321,40 +522,25 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
-  void _openEmergency() => showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        showDragHandle: true,
-        builder: (_) => EmergencySheet(strings: s),
-      );
+  Future<void> _openEmergency() async {
+    final category = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => EmergencySheet(strings: s, onSos: _sos),
+    );
+    if (category != null && mounted) await _openPlaces(category);
+  }
 
   /// Marker images belong to the style, so they are added after every load.
   Future<void> _addPins() async {
     final map = _map;
     if (map == null) return;
-    const icons = {
-      'place': Icons.place,
-      'hospital': Icons.local_hospital,
-      'pharmacy': Icons.medication,
-      'police': Icons.local_police,
-      'atm': Icons.atm,
-      'bank': Icons.account_balance,
-      'food': Icons.restaurant,
-      'fuel': Icons.local_gas_station,
-      'shop': Icons.shopping_cart,
-      'park': Icons.park,
-      'sight': Icons.photo_camera,
-      'station': Icons.train,
-      'bus': Icons.directions_bus,
-      'launch': Icons.directions_boat,
-      'hotel': Icons.hotel,
-      'prayer': Icons.temple_hindu,
-      'school': Icons.school,
-    };
     try {
       await map.addImage('pin-target', await pinImage(Icons.flag, amber));
-      for (final MapEntry(:key, :value) in icons.entries) {
-        await map.addImage('pin-$key', await pinImage(value, ocean));
+      await map.addImage('pin-place', await pinImage(Icons.place, ocean));
+      for (final MapEntry(:key, :value) in categoryStyle.entries) {
+        await map.addImage('pin-$key', await pinImage(value.$1, value.$2));
       }
       for (final MapEntry(:key, :value) in reportKinds.entries) {
         await map.addImage('report-$key', await pinImage(value.$1, value.$2));
@@ -420,15 +606,31 @@ class _MapScreenState extends State<MapScreen> {
         fillOpacity: 0.2,
       ));
     }
-    final symbols = <SymbolOptions>[
-      for (final place in _places)
-        _pin(LatLng(place.lat, place.lon), 'pin-${_placeKind ?? 'place'}', 0.8),
-      if (_showReports)
-        for (final r in _reports)
-          _pin(LatLng(r.lat, r.lon), 'report-${r.kind}', 0.85),
-      if (t != null) _pin(t, 'pin-target', 1.1),
-    ];
-    if (symbols.isNotEmpty) await map.addSymbols(symbols);
+    final symbols = <SymbolOptions>[];
+    final data = <Map<String, dynamic>>[];
+    for (final place in _places) {
+      symbols.add(_pin(
+          LatLng(place.lat, place.lon),
+          'pin-${categoryStyle.containsKey(place.kind) ? place.kind : 'place'}',
+          0.8));
+      data.add(place.toJson());
+    }
+    if (_showReports) {
+      for (final r in _reports) {
+        symbols.add(_pin(LatLng(r.lat, r.lon), 'report-${r.kind}', 0.85));
+        data.add({'report': r.kind});
+      }
+    }
+    if (t != null) {
+      symbols.add(_pin(t, 'pin-target', 1.1));
+      data.add({
+        'name': s.destination,
+        'nameBn': '',
+        'lat': t.latitude,
+        'lon': t.longitude,
+      });
+    }
+    if (symbols.isNotEmpty) await map.addSymbols(symbols, data);
   }
 
   /// Reports for the visible area, at most every 30 seconds unless [force].
@@ -535,32 +737,48 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
-  Future<void> _start() async {
-    final t = _target;
-    if (t == null || !await _ensureLocation()) return;
-    await askNotifications();
-    await _positions?.cancel();
-    setState(() => _tracking = true);
-    _positions = Geolocator.getPositionStream(
+  /// One location stream serves both the alarm and live sharing: it runs
+  /// while either needs it, with a notification so Android keeps it alive.
+  Future<void> _syncStream() async {
+    final needed = _tracking || _share != null;
+    if (!needed) {
+      await _positions?.cancel();
+      _positions = null;
+      return;
+    }
+    _positions ??= Geolocator.getPositionStream(
       locationSettings: AndroidSettings(
         accuracy: LocationAccuracy.high,
         intervalDuration: const Duration(seconds: 10),
         foregroundNotificationConfig: ForegroundNotificationConfig(
           notificationTitle: 'NavIQ',
-          notificationText: s.tracking,
+          notificationText: _tracking ? s.tracking : s.liveOn,
           enableWakeLock: true,
         ),
       ),
-    ).listen((p) {
-      final d = distanceM(p.latitude, p.longitude, t.latitude, t.longitude);
-      if (!mounted) return;
-      _fixAt = DateTime.now();
-      _fixSpeed = p.speed;
-      setState(() => _left = d);
-      if (!_ringing && _snooze == null && hasArrived(d, _radius, p.accuracy)) {
-        _ring();
-      }
-    }, onError: (_) => _say(s.locationOff));
+    ).listen(_onFix, onError: (_) => _say(s.locationOff));
+  }
+
+  void _onFix(Position p) {
+    if (!mounted) return;
+    _push(p.latitude, p.longitude);
+    final t = _target;
+    if (!_tracking || t == null) return;
+    final d = distanceM(p.latitude, p.longitude, t.latitude, t.longitude);
+    _fixAt = DateTime.now();
+    _fixSpeed = p.speed;
+    setState(() => _left = d);
+    if (!_ringing && _snooze == null && hasArrived(d, _radius, p.accuracy)) {
+      _ring();
+    }
+  }
+
+  Future<void> _start() async {
+    final t = _target;
+    if (t == null || !await _ensureLocation()) return;
+    await askNotifications();
+    setState(() => _tracking = true);
+    await _syncStream();
     _fixAt = DateTime.now();
     _watchdog?.cancel();
     _watchdog = Timer.periodic(const Duration(seconds: 15), (_) {
@@ -589,8 +807,8 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Future<void> _stop() async {
-    await _positions?.cancel();
-    _positions = null;
+    _tracking = false;
+    await _syncStream();
     _snooze?.cancel();
     _snooze = null;
     _watchdog?.cancel();
@@ -649,20 +867,8 @@ class _MapScreenState extends State<MapScreen> {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final style = _mapStyle;
-    const quick = {
-      'hospital': (Icons.local_hospital, Color(0xFFE5484D)),
-      'pharmacy': (Icons.medication, Color(0xFF2E9E5B)),
-      'food': (Icons.restaurant, Color(0xFFF76B15)),
-      'atm': (Icons.atm, Color(0xFF6A5AE0)),
-      'fuel': (Icons.local_gas_station, Color(0xFF47607A)),
-      'bus': (Icons.directions_bus, Color(0xFF0B6E99)),
-      'station': (Icons.train, Color(0xFF8E4EC6)),
-      'launch': (Icons.directions_boat, Color(0xFF0090FF)),
-      'hotel': (Icons.hotel, Color(0xFFD6409F)),
-      'police': (Icons.local_police, Color(0xFF3A5BC7)),
-    };
     return PopScope(
-      canPop: !_tracking,
+      canPop: !_tracking && _share == null,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) moveToBack();
       },
@@ -701,7 +907,10 @@ class _MapScreenState extends State<MapScreen> {
               onUserLocationUpdated: _onLocation,
               onCameraTrackingDismissed: () =>
                   setState(() => _follow = false),
-              onMapCreated: (c) => _map = c,
+              onMapCreated: (c) {
+                _map = c;
+                c.onSymbolTapped.add(_onSymbol);
+              },
               onStyleLoadedCallback: _onStyleLoaded,
               onCameraIdle: _loadReports,
               onMapLongClick: (Point<double> _, LatLng p) => _pick(p),
@@ -739,7 +948,7 @@ class _MapScreenState extends State<MapScreen> {
                     scrollDirection: Axis.horizontal,
                     clipBehavior: Clip.none,
                     children: [
-                      for (final MapEntry(:key, :value) in quick.entries)
+                      for (final MapEntry(:key, :value) in categoryStyle.entries)
                         Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: Tooltip(
@@ -763,6 +972,39 @@ class _MapScreenState extends State<MapScreen> {
                     ],
                   ),
                 ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(children: [
+                    ActionChip(
+                      elevation: 4,
+                      avatar: Icon(
+                          _here == null
+                              ? Icons.wb_cloudy
+                              : weatherStyle(_here!.code).$1,
+                          size: 18,
+                          color: _here == null
+                              ? ocean
+                              : weatherStyle(_here!.code).$2),
+                      label: Text(_here == null
+                          ? s.weatherTitle
+                          : '${_here!.celsius.round()}°'),
+                      onPressed: _openWeather,
+                    ),
+                    const SizedBox(width: 8),
+                    if (_share != null)
+                      Flexible(
+                        child: InputChip(
+                          elevation: 4,
+                          avatar: const Icon(Icons.sensors,
+                              size: 18, color: Colors.red),
+                          label: Text(s.liveOn,
+                              overflow: TextOverflow.ellipsis),
+                          onPressed: _sendLiveLink,
+                          onDeleted: _endShare,
+                        ),
+                      ),
+                  ]),
+                ),
                 if (_update != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
@@ -782,7 +1024,21 @@ class _MapScreenState extends State<MapScreen> {
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 2),
-                        child: Text(satelliteCredit, style: text.labelSmall),
+                        child: Row(children: [
+                          Expanded(
+                              child: Text(satelliteCredit,
+                                  style: text.labelSmall)),
+                          IconButton(
+                            tooltip: 'Google Satellite',
+                            icon: const Icon(Icons.hd),
+                            onPressed: () {
+                              final at =
+                                  _map?.cameraPosition?.target ?? _dhaka;
+                              _open(googleSatelliteUrl(
+                                  at.latitude, at.longitude));
+                            },
+                          ),
+                        ]),
                       ),
                     ),
                   ),
@@ -803,6 +1059,9 @@ class _MapScreenState extends State<MapScreen> {
                             _roundButton(Icons.navigation, s.live,
                                 () => _setFollow(true),
                                 active: _follow),
+                            _roundButton(Icons.share_location, s.share,
+                                _openShare,
+                                active: _share != null),
                           ]),
                         ),
                         const SizedBox(height: 8),
@@ -835,17 +1094,27 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ),
                 ),
-                if (_live) ...[
-                  LiveHud(
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.easeOutCubic,
+                  child: !_live
+                      ? const SizedBox.shrink()
+                      : Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: LiveHud(
                     strings: s,
                     speed: _speed,
                     travelled: _travelled,
                     onSave: _trail.length < 2 ? null : _saveTrack,
                     onStop: _stopLive,
                   ),
-                  const SizedBox(height: 8),
-                ],
-                TripPanel(
+                        ),
+                ),
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.bottomCenter,
+                  child: TripPanel(
                   strings: s,
                   hasTarget: _target != null,
                   tracking: _tracking,
@@ -862,8 +1131,7 @@ class _MapScreenState extends State<MapScreen> {
                   },
                   onStart: _start,
                   onStreet: () => _open(
-                      'https://www.google.com/maps/@?api=1&map_action=pano'
-                      '&viewpoint=${_target!.latitude},${_target!.longitude}'),
+                      streetViewUrl(_target!.latitude, _target!.longitude)),
                   onTransit: () => _open(
                       'https://www.google.com/maps/dir/?api=1&travelmode=transit'
                       '&destination=${_target!.latitude},${_target!.longitude}'),
@@ -881,6 +1149,7 @@ class _MapScreenState extends State<MapScreen> {
                     });
                     _drawTarget();
                   },
+                  ),
                 ),
               ]),
             ),

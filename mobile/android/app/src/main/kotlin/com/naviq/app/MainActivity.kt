@@ -61,6 +61,14 @@ class MainActivity : FlutterActivity() {
                     } catch (e: Exception) {
                         return@setMethodCallHandler result.error("open", e.message, null)
                     }
+                    "sms" -> try {
+                        startActivity(
+                            Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + call.argument<String>("to")))
+                                .putExtra("sms_body", call.argument<String>("body"))
+                        )
+                    } catch (e: ActivityNotFoundException) {
+                        return@setMethodCallHandler result.error("no_sms", e.message, null)
+                    }
                     "share" -> startActivity(
                         Intent.createChooser(
                             Intent(Intent.ACTION_SEND).setType("text/plain")

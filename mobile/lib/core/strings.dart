@@ -93,6 +93,14 @@ class Strings {
         _ => _t('বৃষ্টি', 'Rain'),
       };
 
+  String get weatherTitle => _t('আবহাওয়া', 'Weather');
+  String get liveShare => _t('লাইভ লোকেশন শেয়ার', 'Share live location');
+  String get liveOn => _t('লাইভ শেয়ার চলছে', 'Sharing live');
+  String get myLocation => _t('আমার অবস্থান', 'My location');
+  String get shareFailed => _t('শেয়ার করা গেল না, নেট দেখুন', 'Could not share, check internet');
+  String get shareEnded => _t('লাইভ শেয়ার শেষ হয়েছে', 'Live sharing ended');
+  String get sosContact => _t('জরুরি যোগাযোগের নম্বর', 'Emergency contact number');
+
   String category(String key) {
     const names = {
       'hospital': ('হাসপাতাল', 'Hospitals'),
@@ -111,6 +119,14 @@ class Strings {
       'hotel': ('হোটেল', 'Hotels'),
       'prayer': ('উপাসনালয়', 'Places of worship'),
       'school': ('স্কুল', 'Schools'),
+      'fire': ('ফায়ার স্টেশন', 'Fire stations'),
+      'clinic': ('ক্লিনিক', 'Clinics'),
+      'market': ('বাজার', 'Markets'),
+      'grocery': ('মুদি দোকান', 'Groceries'),
+      'mall': ('শপিং মল', 'Malls'),
+      'toilet': ('টয়লেট', 'Toilets'),
+      'post': ('ডাকঘর', 'Post offices'),
+      'parking': ('পার্কিং', 'Parking'),
     };
     final name = names[key];
     return name == null ? key : _t(name.$1, name.$2);

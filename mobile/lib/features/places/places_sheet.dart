@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/strings.dart';
 import '../alarm/alarm_logic.dart';
+import '../alarm/alarm_bridge.dart';
+import 'category_style.dart';
 import 'places.dart';
 
 typedef PlacesPick = ({List<Place> all, Place chosen});
@@ -65,12 +67,71 @@ class _PlacesSheetState extends State<PlacesSheet> {
 
   double _far(Place p) => distanceM(widget.lat, widget.lon, p.lat, p.lon);
 
+  Widget _grid(BuildContext context) => GridView.extent(
+        key: const ValueKey('grid'),
+        maxCrossAxisExtent: 90,
+        childAspectRatio: 0.92,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        children: [
+          for (final MapEntry(:key, :value) in categoryStyle.entries)
+            InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => _load(() => nearby(key, widget.lat, widget.lon)),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                CircleAvatar(
+                    backgroundColor: value.$2,
+                    child: Icon(value.$1, color: Colors.white)),
+                const SizedBox(height: 4),
+                Text(s.category(key),
+                    maxLines: 2,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.labelSmall),
+              ]),
+            ),
+        ],
+      );
+
+  Widget _list() => ListView.builder(
+        key: const ValueKey('list'),
+        itemCount: _results.length + 1,
+        itemBuilder: (context, i) {
+          if (i == 0) {
+            return Align(
+              alignment: Alignment.centerLeft,
+              child: IconButton(
+                icon: const Icon(Icons.grid_view),
+                onPressed: () => setState(() => _results = const []),
+              ),
+            );
+          }
+          final p = _results[i - 1];
+          final (icon, color) = styleOf(p.kind);
+          final label = p.label(s.bn);
+          return ListTile(
+            leading: CircleAvatar(
+                backgroundColor: color,
+                child: Icon(icon, color: Colors.white, size: 20)),
+            title: Text(label.isEmpty ? s.category(p.kind) : label,
+                maxLines: 2, overflow: TextOverflow.ellipsis),
+            subtitle: Text(formatDistance(_far(p))),
+            trailing: p.phone.isEmpty
+                ? null
+                : IconButton(
+                    icon: const Icon(Icons.call, color: Colors.green),
+                    onPressed: () => dial(p.phone).catchError((_) {}),
+                  ),
+            onTap: () => Navigator.pop<PlacesPick>(
+                context, (all: _results, chosen: p)),
+          );
+        },
+      );
+
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.6,
+        height: MediaQuery.sizeOf(context).height * 0.7,
         child: Column(children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -85,41 +146,13 @@ class _PlacesSheetState extends State<PlacesSheet> {
               },
             ),
           ),
-          SizedBox(
-            height: 48,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              children: [
-                for (final key in categories.keys)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: ActionChip(
-                      label: Text(s.category(key)),
-                      onPressed: () => _load(
-                          () => nearby(key, widget.lat, widget.lon)),
-                    ),
-                  ),
-              ],
-            ),
-          ),
           if (_busy) const LinearProgressIndicator(),
           if (_note.isNotEmpty)
             Padding(padding: const EdgeInsets.all(8), child: Text(_note)),
           Expanded(
-            child: ListView.builder(
-              itemCount: _results.length,
-              itemBuilder: (context, i) {
-                final p = _results[i];
-                return ListTile(
-                  leading: const Icon(Icons.place),
-                  title: Text(p.label(s.bn),
-                      maxLines: 2, overflow: TextOverflow.ellipsis),
-                  subtitle: Text(formatDistance(_far(p))),
-                  onTap: () => Navigator.pop<PlacesPick>(
-                      context, (all: _results, chosen: p)),
-                );
-              },
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 250),
+              child: _results.isEmpty ? _grid(context) : _list(),
             ),
           ),
           const Text('© OpenStreetMap contributors',
