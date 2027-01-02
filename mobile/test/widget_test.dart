@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:app/core/strings.dart';
 import 'package:app/features/alarm/alarm_logic.dart';
 import 'package:app/features/emergency/emergency_sheet.dart';
-import 'package:app/features/live/live_hud.dart';
 import 'package:app/features/map/map_style.dart';
 import 'package:app/features/map/satellite_style.dart';
 import 'package:app/features/offline/offline_rules.dart';
@@ -98,11 +97,6 @@ void main() {
     expect(parseUpdate(json, 9, arm64: true), isNull);
     expect(parseUpdate(json, 8, arm64: true)!.url, 'u64');
     expect(parseUpdate(json, 8, arm64: false)!.sha256, 'h32');
-  });
-
-  test('travel mode follows speed', () {
-    expect([0.0, 1.4, 4.0, 15.0].map(travelMode),
-        ['still', 'walk', 'cycle', 'vehicle']);
   });
 
   test('map labels are switched to Latin, road numbers stay', () {

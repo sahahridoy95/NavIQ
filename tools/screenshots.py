@@ -1,7 +1,8 @@
 """Drives the app on an emulator, saves README screenshots and fails on a crash."""
-import re, subprocess, sys, time, xml.etree.ElementTree as ET
+import os, re, subprocess, sys, time, xml.etree.ElementTree as ET
 
 OUT = 'docs/screenshots'
+os.makedirs(OUT, exist_ok=True)
 
 
 def adb(*args):
