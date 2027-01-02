@@ -50,7 +50,7 @@ const categories = <String, String>{
   'fire': '"amenity"="fire_station"',
   'clinic': '"amenity"="clinic"',
   'market': '"amenity"="marketplace"',
-  'grocery': '"shop"~"^(convenience|general|grocery)$"',
+  'grocery': r'"shop"~"^(convenience|general|grocery)$"',
   'mall': '"shop"="mall"',
   'toilet': '"amenity"="toilets"',
   'post': '"amenity"="post_office"',

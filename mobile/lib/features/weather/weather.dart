@@ -41,8 +41,8 @@ Forecast parseForecast(String body) {
   return Forecast(
     Weather(n(c['temperature_2m']), i(c['weather_code'])),
     n(c['apparent_temperature']),
-    n(c['wind_speed_10m']),
     i(c['relative_humidity_2m']),
+    n(c['wind_speed_10m']),
     hours,
     [
       for (var k = 0; k < dates.length; k++)

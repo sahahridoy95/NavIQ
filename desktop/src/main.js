@@ -34,8 +34,8 @@ map.on('load', () => {
     map.addSource(id, source);
     map.addLayer({ id, type: 'raster', source: id, layout: { visibility: 'none' } }, before);
   };
-  add('satellite', raster('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg',
-    'EOxCloudless cloudless.eox.at by EOX (modified Copernicus Sentinel data 2016 & 2017)', 14), firstLabel);
+  add('satellite', raster('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/{z}/{y}/{x}.jpg',
+    'EOxCloudless cloudless.eox.at by EOX (modified Copernicus Sentinel data 2025)', 14), firstLabel);
   add('rail', raster('https://tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png', '© OpenRailwayMap'));
   add('sea', raster('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', '© OpenSeaMap'));
   map.addSource('route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });

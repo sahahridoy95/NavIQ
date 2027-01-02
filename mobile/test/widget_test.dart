@@ -12,6 +12,10 @@ import 'package:app/features/reports/reports.dart';
 import 'package:app/features/route/route_service.dart';
 import 'package:app/features/track/gpx.dart';
 import 'package:app/features/update/update_service.dart';
+import 'package:app/features/emergency/sos_contacts.dart';
+import 'package:app/features/places/category_style.dart';
+import 'package:app/features/share/live_share.dart';
+import 'package:app/features/weather/weather.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -144,5 +148,43 @@ void main() {
     expect(reports.single.kind, 'jam');
     expect(reportsUri('https://a.b', 1, 2, 3, 4).query,
         contains('lat=gte.1.0'));
+  });
+
+  test('nameless ATMs are kept and phones are read', () {
+    const body = '{"elements":[{"lat":23,"lon":90,"tags":{}},'
+        '{"lat":23,"lon":90,"tags":{"name":"B","phone":"+8801;02"}}]}';
+    final atms = parseOverpass(body, 'atm');
+    expect(atms.length, 2);
+    expect(atms.last.phone, '+8801');
+    expect(Place.fromJson(atms.last.toJson()).kind, 'atm');
+    expect(parseOverpass(body, 'bank').length, 1);
+  });
+
+  test('every category has an icon', () {
+    expect(categoryStyle.keys.toSet(), categories.keys.toSet());
+  });
+
+  test('SOS numbers are cleaned and the message carries the location', () {
+    expect(cleanNumber('০১৭১২-৩৪৫৬৭৮'), '01712345678');
+    expect(cleanNumber('abc'), isNull);
+    final m = sosMessage(false, lat: 23, lon: 90, old: true, live: 'L');
+    expect(m, contains('Last known location'));
+    expect(m, contains('query=23.0,90.0'));
+    expect(m, endsWith('Live: L'));
+    expect(sosMessage(true), isNot(contains('http')));
+  });
+
+  test('share reply and forecast are parsed', () {
+    expect(parseShare('[{"id":"a","secret":"b"}]').link, endsWith('?id=a'));
+    final f = parseForecast('{"current":{"time":"2027-01-02T10:15",'
+        '"temperature_2m":20,"weather_code":0},'
+        '"hourly":{"time":["2027-01-02T10:00","2027-01-02T11:00"],'
+        '"temperature_2m":[20,21],"weather_code":[0,1],'
+        '"precipitation_probability":[0,null]},'
+        '"daily":{"time":["2027-01-02"],"temperature_2m_max":[25],'
+        '"temperature_2m_min":[14],"weather_code":[0],'
+        '"precipitation_probability_max":[5]}}');
+    expect(f.hours.single.temp, 21);
+    expect(f.days.single.min, 14);
   });
 }
