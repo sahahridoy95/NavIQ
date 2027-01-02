@@ -11,9 +11,13 @@ def adb(*args):
 
 def shot(name, wait=6):
     time.sleep(wait)
+    png = adb('exec-out', 'screencap', '-p')
+    if not png.startswith(b'\x89PNG'):
+        print('no picture for', name, flush=True)
+        return
     with open(f'{OUT}/{name}.png', 'wb') as f:
-        f.write(adb('exec-out', 'screencap', '-p'))
-    print('shot', name)
+        f.write(png)
+    print('shot', name, flush=True)
 
 
 def tap(label):
@@ -43,6 +47,8 @@ def back():
 adb('install', '-r', '-g', sys.argv[1])
 adb('emu', 'geo', 'fix', '90.4125', '23.7337')
 adb('logcat', '-c')
+log = open('logcat.txt', 'wb')
+logger = subprocess.Popen(['adb', 'logcat'], stdout=log, stderr=log)
 adb('shell', 'am', 'start', '-n', 'com.naviq.app/.MainActivity')
 time.sleep(25)
 adb('emu', 'geo', 'fix', '90.4126', '23.7338')
@@ -66,9 +72,10 @@ if tap('লাইভ ট্র্যাকিং'):
         time.sleep(3)
     shot('6-live', 8)
 
-crashes = adb('logcat', '-d', '-b', 'crash').decode('utf-8', 'ignore')
-errors = adb('logcat', '-d', '-s', 'flutter:E').decode('utf-8', 'ignore')
-print(errors[-4000:])
-if 'com.naviq.app' in crashes:
-    print(crashes[-6000:])
+logger.kill()
+log.close()
+lines = open('logcat.txt', encoding='utf-8', errors='ignore').read().splitlines()
+seen = [l for l in lines if re.search(r'FATAL EXCEPTION|Fatal signal|E flutter|E AndroidRuntime|Process com.naviq.app|ANR in', l)]
+print('\n'.join(seen[-60:]))
+if any('com.naviq.app' in l and ('FATAL' in l or 'has died' in l or 'Process:' in l) for l in lines):
     sys.exit(1)
