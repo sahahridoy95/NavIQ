@@ -54,6 +54,20 @@ class MainActivity : FlutterActivity() {
                     } catch (e: Exception) {
                         result.error("save", e.message, null)
                     }
+                    "openUrl" -> try {
+                        val uri = Uri.parse(call.argument<String>("url"))
+                        require(uri.scheme == "https")
+                        startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    } catch (e: Exception) {
+                        return@setMethodCallHandler result.error("open", e.message, null)
+                    }
+                    "share" -> startActivity(
+                        Intent.createChooser(
+                            Intent(Intent.ACTION_SEND).setType("text/plain")
+                                .putExtra(Intent.EXTRA_TEXT, call.argument<String>("text")),
+                            null,
+                        )
+                    )
                     "moveToBack" -> moveTaskToBack(true)
                     "askNotifications" -> if (Build.VERSION.SDK_INT >= 33) {
                         requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)

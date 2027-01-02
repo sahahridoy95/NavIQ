@@ -1,9 +1,11 @@
 import 'dart:convert';
+import 'dart:math';
 
 import '../../core/http.dart';
+import '../alarm/alarm_logic.dart';
 
 /// Road route (FOSSGIS OSRM) and current weather (Open-Meteo).
-const routeModes = ['car', 'bike', 'foot'];
+const routeModes = ['car', 'bike', 'foot', 'air'];
 
 class RouteResult {
   const RouteResult(this.points, this.metres, this.seconds);
@@ -26,9 +28,33 @@ RouteResult parseRoute(String body) {
   );
 }
 
+/// Great-circle line for flights; time assumes about 700 km/h in the air
+/// plus nothing for the airport, so it is only a rough guide.
+RouteResult airRoute(
+    double fromLat, double fromLon, double toLat, double toLon) {
+  const rad = pi / 180;
+  final metres = distanceM(fromLat, fromLon, toLat, toLon);
+  final d = metres / 6371000;
+  final points = <(double, double)>[];
+  for (var i = 0; i <= 64; i++) {
+    if (d == 0) break;
+    final f = i / 64;
+    final a = sin((1 - f) * d) / sin(d), b = sin(f * d) / sin(d);
+    final x = a * cos(fromLat * rad) * cos(fromLon * rad) +
+        b * cos(toLat * rad) * cos(toLon * rad);
+    final y = a * cos(fromLat * rad) * sin(fromLon * rad) +
+        b * cos(toLat * rad) * sin(toLon * rad);
+    final z = a * sin(fromLat * rad) + b * sin(toLat * rad);
+    points.add((atan2(z, sqrt(x * x + y * y)) / rad, atan2(y, x) / rad));
+  }
+  return RouteResult(points, metres, metres / (700 / 3.6));
+}
+
 Future<RouteResult> fetchRoute(String mode, double fromLat, double fromLon,
         double toLat, double toLon) async =>
-    parseRoute(await httpText(Uri.parse(
+    mode == 'air'
+        ? airRoute(fromLat, fromLon, toLat, toLon)
+        : parseRoute(await httpText(Uri.parse(
         'https://routing.openstreetmap.de/routed-$mode/route/v1/driving/'
         '$fromLon,$fromLat;$toLon,$toLat?overview=full&geometries=geojson')));
 

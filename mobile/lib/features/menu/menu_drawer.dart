@@ -9,11 +9,8 @@ class MenuDrawer extends StatelessWidget {
   const MenuDrawer({
     super.key,
     required this.strings,
-    required this.satellite,
-    required this.tilted,
     required this.following,
-    required this.onSatellite,
-    required this.onTilt,
+    required this.onLayers,
     required this.onFollow,
     required this.onLanguage,
     required this.onSearch,
@@ -25,9 +22,10 @@ class MenuDrawer extends StatelessWidget {
   });
 
   final Strings strings;
-  final bool satellite, tilted, following;
-  final ValueChanged<bool> onSatellite, onTilt, onFollow, onLanguage;
-  final VoidCallback onSearch,
+  final bool following;
+  final ValueChanged<bool> onFollow, onLanguage;
+  final VoidCallback onLayers,
+      onSearch,
       onOffline,
       onEmergency,
       onHelp,
@@ -104,8 +102,7 @@ class MenuDrawer extends StatelessWidget {
           ),
         ),
         _section(context, s.mapSection),
-        _switch(Icons.satellite_alt, s.satellite, satellite, onSatellite),
-        _switch(Icons.view_in_ar, s.view3d, tilted, onTilt),
+        item(Icons.layers, s.layers, onLayers),
         _switch(Icons.navigation, s.live, following, onFollow),
         _section(context, s.toolsSection),
         item(Icons.search, s.search, onSearch),

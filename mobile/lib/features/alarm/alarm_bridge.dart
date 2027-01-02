@@ -21,3 +21,8 @@ Future<bool> saveToDownloads(String name, String content) async =>
     await _channel.invokeMethod<bool>(
         'saveDownload', {'name': name, 'content': content}) ??
     false;
+
+Future<void> openUrl(String url) =>
+    _channel.invokeMethod('openUrl', {'url': url});
+Future<void> shareText(String text) =>
+    _channel.invokeMethod('share', {'text': text});

@@ -8,6 +8,7 @@ import 'package:app/features/map/map_style.dart';
 import 'package:app/features/map/satellite_style.dart';
 import 'package:app/features/offline/offline_rules.dart';
 import 'package:app/features/places/places.dart';
+import 'package:app/features/reports/reports.dart';
 import 'package:app/features/route/route_service.dart';
 import 'package:app/features/track/gpx.dart';
 import 'package:app/features/update/update_service.dart';
@@ -100,7 +101,7 @@ void main() {
   });
 
   test('map labels are switched to Latin, road numbers stay', () {
-    final style = jsonDecode(latinLabels('{"layers":['
+    final style = jsonDecode(prepareStyle('{"sources":{},"layers":['
         '{"id":"a","layout":{"text-field":["get","name:nonlatin"]}},'
         '{"id":"b","layout":{"text-field":["to-string",["get","ref"]]}},'
         '{"id":"c"}]}')) as Map;
@@ -113,5 +114,35 @@ void main() {
     final gpx = gpxTrack([(23.8, 90.4, DateTime.utc(2027, 1, 2))]);
     expect(gpx, contains('<trkpt lat="23.8" lon="90.4">'));
     expect(gpx, contains('<time>2027-01-02T00:00:00.000Z</time>'));
+  });
+
+  test('overlays are added only when chosen', () {
+    const base = '{"sources":{},"layers":[]}';
+    expect(composeStyle(base, satellite: false, rail: false, sea: false), base);
+    final style = jsonDecode(
+        composeStyle(base, satellite: false, rail: true, sea: true)) as Map;
+    expect((style['layers'] as List).map((l) => (l as Map)['id']),
+        ['rail', 'sea']);
+  });
+
+  test('air route is a great circle between both ends', () {
+    final r = airRoute(23.84, 90.40, 22.25, 91.81);
+    expect(r.points.first.$1, closeTo(23.84, 0.001));
+    expect(r.points.last.$2, closeTo(91.81, 0.001));
+    expect(r.metres, closeTo(228000, 8000));
+  });
+
+  test('alarm rings when GPS is lost close to the stop', () {
+    expect(shouldRingBlind(3000, 15, 150, 1000), isTrue);
+    expect(shouldRingBlind(3000, 15, 30, 1000), isFalse);
+    expect(shouldRingBlind(3000, 0, 600, 1000), isFalse);
+  });
+
+  test('reports are parsed and unknown kinds skipped', () {
+    final reports = parseReports('[{"id":1,"kind":"jam","lat":23,"lon":90},'
+        '{"id":2,"kind":"x","lat":23,"lon":90}]');
+    expect(reports.single.kind, 'jam');
+    expect(reportsUri('https://a.b', 1, 2, 3, 4).query,
+        contains('lat=gte.1.0'));
   });
 }

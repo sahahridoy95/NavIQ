@@ -32,6 +32,12 @@ const categories = <String, String>{
   'shop': '"shop"="supermarket"',
   'park': '"leisure"="park"',
   'sight': '"tourism"="attraction"',
+  'station': '"railway"="station"',
+  'bus': '"amenity"="bus_station"',
+  'launch': '"amenity"="ferry_terminal"',
+  'hotel': '"tourism"="hotel"',
+  'prayer': '"amenity"="place_of_worship"',
+  'school': '"amenity"="school"',
 };
 
 String overpassQuery(String filter, double lat, double lon) =>

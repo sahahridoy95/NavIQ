@@ -13,6 +13,9 @@ import '../../core/theme.dart';
 import '../alarm/alarm_bridge.dart';
 import '../alarm/alarm_logic.dart';
 import '../emergency/emergency_sheet.dart';
+import '../layers/layers_sheet.dart';
+import '../markers/pins.dart';
+import '../reports/reports.dart';
 import '../live/live_hud.dart';
 import '../menu/about_sheet.dart';
 import '../menu/menu_drawer.dart';
@@ -46,7 +49,18 @@ class _MapScreenState extends State<MapScreen> {
   bool _located = false;
   bool _tracking = false;
   bool _ringing = false;
-  bool _tilted = false;
+  bool _tilted = true;
+  bool _rail = false;
+  bool _sea = false;
+  bool _showReports = true;
+  List<Report> _reports = const [];
+  DateTime _reportsAt = DateTime(0);
+  String? _placeKind;
+  bool _drawing = false;
+  bool _redraw = false;
+  Timer? _watchdog;
+  DateTime _fixAt = DateTime.now();
+  double _fixSpeed = 0;
   bool _satellite = false;
   bool _centred = false;
   final _scaffold = GlobalKey<ScaffoldState>();
@@ -207,6 +221,7 @@ class _MapScreenState extends State<MapScreen> {
     appStrings.removeListener(_onLanguage);
     _positions?.cancel();
     _snooze?.cancel();
+    _watchdog?.cancel();
     super.dispose();
   }
 
@@ -242,7 +257,10 @@ class _MapScreenState extends State<MapScreen> {
               locationSettings:
                   const LocationSettings(timeLimit: Duration(seconds: 20)));
       await _map?.animateCamera(
-          CameraUpdate.newLatLngZoom(LatLng(p.latitude, p.longitude), 15));
+          CameraUpdate.newCameraPosition(CameraPosition(
+          target: LatLng(p.latitude, p.longitude),
+          zoom: 15.5,
+          tilt: _tilted ? 50 : 0)));
     } catch (_) {
       if (mounted) _say(s.noFix);
     }
@@ -272,6 +290,7 @@ class _MapScreenState extends State<MapScreen> {
     final chosen = LatLng(pick.chosen.lat, pick.chosen.lon);
     setState(() {
       _places = pick.all;
+      _placeKind = category;
       if (!_tracking) {
         _target = chosen;
         _resetRoute();
@@ -292,8 +311,9 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
-  void _onStyleLoaded() {
-    _drawTarget();
+  Future<void> _onStyleLoaded() async {
+    await _addPins();
+    await _drawTarget();
     // Only on first load: switching to satellite must not move the camera.
     if (!_centred) {
       _centred = true;
@@ -308,51 +328,179 @@ class _MapScreenState extends State<MapScreen> {
         builder: (_) => EmergencySheet(strings: s),
       );
 
+  /// Marker images belong to the style, so they are added after every load.
+  Future<void> _addPins() async {
+    final map = _map;
+    if (map == null) return;
+    const icons = {
+      'place': Icons.place,
+      'hospital': Icons.local_hospital,
+      'pharmacy': Icons.medication,
+      'police': Icons.local_police,
+      'atm': Icons.atm,
+      'bank': Icons.account_balance,
+      'food': Icons.restaurant,
+      'fuel': Icons.local_gas_station,
+      'shop': Icons.shopping_cart,
+      'park': Icons.park,
+      'sight': Icons.photo_camera,
+      'station': Icons.train,
+      'bus': Icons.directions_bus,
+      'launch': Icons.directions_boat,
+      'hotel': Icons.hotel,
+      'prayer': Icons.temple_hindu,
+      'school': Icons.school,
+    };
+    try {
+      await map.addImage('pin-target', await pinImage(Icons.flag, amber));
+      for (final MapEntry(:key, :value) in icons.entries) {
+        await map.addImage('pin-$key', await pinImage(value, ocean));
+      }
+      for (final MapEntry(:key, :value) in reportKinds.entries) {
+        await map.addImage('report-$key', await pinImage(value.$1, value.$2));
+      }
+      await map.setSymbolIconAllowOverlap(true);
+    } catch (_) {} // The style changed again; the next load adds them.
+  }
+
+  /// One drawing pass at a time, so quick changes cannot leave duplicates.
   Future<void> _drawTarget() async {
+    if (_drawing) {
+      _redraw = true;
+      return;
+    }
+    _drawing = true;
+    try {
+      do {
+        _redraw = false;
+        await _paint();
+      } while (_redraw && mounted);
+    } catch (_) {
+      // Style is reloading; drawn again when it has loaded.
+    } finally {
+      _drawing = false;
+    }
+  }
+
+  SymbolOptions _pin(LatLng at, String image, [double size = 1]) =>
+      SymbolOptions(
+          geometry: at,
+          iconImage: image,
+          iconSize: size,
+          iconAnchor: 'bottom');
+
+  Future<void> _paint() async {
     final map = _map;
     final t = _target;
     if (map == null) return;
+    await map.clearSymbols();
     await map.clearFills();
-    await map.clearCircles();
     await map.clearLines();
     _trailLine = null;
     await _drawTrail();
     final route = _route;
     if (route != null) {
-      await map.addLine(LineOptions(
-        geometry: [for (final (lat, lon) in route.points) LatLng(lat, lon)],
-        lineColor: '#0B6E99',
-        lineWidth: 5,
+      final line = [for (final (lat, lon) in route.points) LatLng(lat, lon)];
+      // White casing under the blue line, as on common map apps.
+      await map.addLine(
+          LineOptions(geometry: line, lineColor: '#FFFFFF', lineWidth: 9));
+      await map.addLine(
+          LineOptions(geometry: line, lineColor: '#1A73E8', lineWidth: 5.5));
+    }
+    if (t != null) {
+      await map.addFill(FillOptions(
+        geometry: [
+          [
+            for (final (lat, lon)
+                in circlePoints(t.latitude, t.longitude, _radius))
+              LatLng(lat, lon)
+          ]
+        ],
+        fillColor: '#FFB020',
+        fillOpacity: 0.2,
       ));
     }
-    for (final place in _places) {
-      await map.addCircle(CircleOptions(
-        geometry: LatLng(place.lat, place.lon),
-        circleRadius: 5,
-        circleColor: '#0FB5A6',
-        circleStrokeColor: '#FFFFFF',
-        circleStrokeWidth: 2,
-      ));
+    final symbols = <SymbolOptions>[
+      for (final place in _places)
+        _pin(LatLng(place.lat, place.lon), 'pin-${_placeKind ?? 'place'}', 0.8),
+      if (_showReports)
+        for (final r in _reports)
+          _pin(LatLng(r.lat, r.lon), 'report-${r.kind}', 0.85),
+      if (t != null) _pin(t, 'pin-target', 1.1),
+    ];
+    if (symbols.isNotEmpty) await map.addSymbols(symbols);
+  }
+
+  /// Reports for the visible area, at most every 30 seconds unless [force].
+  Future<void> _loadReports({bool force = false}) async {
+    if (!reportsEnabled || !_showReports) return;
+    if (!force && DateTime.now().difference(_reportsAt).inSeconds < 30) return;
+    final b = await _map?.getVisibleRegion();
+    if (b == null) return;
+    _reportsAt = DateTime.now();
+    try {
+      final reports = await fetchReports(b.southwest.latitude,
+          b.southwest.longitude, b.northeast.latitude, b.northeast.longitude);
+      if (!mounted) return;
+      setState(() => _reports = reports);
+      await _drawTarget();
+    } catch (_) {} // Offline: keep what is on screen.
+  }
+
+  Future<void> _report() async {
+    final kind = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => ReportSheet(bn: s.bn),
+    );
+    if (kind == null || !await _ensureLocation()) return;
+    try {
+      // Reports are always for where the traveller is standing now.
+      final p = await Geolocator.getCurrentPosition(
+          locationSettings:
+              const LocationSettings(timeLimit: Duration(seconds: 20)));
+      await sendReport(kind, p.latitude, p.longitude);
+      if (!mounted) return;
+      _say(s.sent);
+      setState(() => _showReports = true);
+      await _loadReports(force: true);
+    } catch (_) {
+      if (mounted) _say(s.sendFailed);
     }
-    if (t == null) return;
-    await map.addFill(FillOptions(
-      geometry: [
-        [
-          for (final (lat, lon)
-              in circlePoints(t.latitude, t.longitude, _radius))
-            LatLng(lat, lon)
-        ]
-      ],
-      fillColor: '#FFB020',
-      fillOpacity: 0.2,
-    ));
-    await map.addCircle(CircleOptions(
-      geometry: t,
-      circleRadius: 9,
-      circleColor: '#FFB020',
-      circleStrokeColor: '#FFFFFF',
-      circleStrokeWidth: 3,
-    ));
+  }
+
+  void _setLayers(Layers l) {
+    if (l.tilted != _tilted) _setTilt(l.tilted);
+    setState(() {
+      _satellite = l.satellite;
+      _rail = l.rail;
+      _sea = l.sea;
+      _showReports = l.reports;
+    });
+    _drawTarget();
+    _loadReports(force: true);
+  }
+
+  void _openLayers() => showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (_) => LayersSheet(
+          strings: s,
+          layers: (
+            satellite: _satellite,
+            tilted: _tilted,
+            rail: _rail,
+            sea: _sea,
+            reports: _showReports
+          ),
+          onChanged: _setLayers,
+        ),
+      );
+
+  Future<void> _open(String url) async {
+    try {
+      await openUrl(url);
+    } catch (_) {} // No browser: nothing to open.
   }
 
   void _resetRoute() {
@@ -406,11 +554,26 @@ class _MapScreenState extends State<MapScreen> {
     ).listen((p) {
       final d = distanceM(p.latitude, p.longitude, t.latitude, t.longitude);
       if (!mounted) return;
+      _fixAt = DateTime.now();
+      _fixSpeed = p.speed;
       setState(() => _left = d);
       if (!_ringing && _snooze == null && hasArrived(d, _radius, p.accuracy)) {
         _ring();
       }
     }, onError: (_) => _say(s.locationOff));
+    _fixAt = DateTime.now();
+    _watchdog?.cancel();
+    _watchdog = Timer.periodic(const Duration(seconds: 15), (_) {
+      final d = _left;
+      if (d != null &&
+          !_ringing &&
+          _snooze == null &&
+          shouldRingBlind(d, _fixSpeed,
+              DateTime.now().difference(_fixAt).inSeconds, _radius)) {
+        _fixSpeed = 0; // Ring once per loss of signal.
+        _ring();
+      }
+    });
   }
 
   Future<void> _ring() async {
@@ -430,6 +593,8 @@ class _MapScreenState extends State<MapScreen> {
     _positions = null;
     _snooze?.cancel();
     _snooze = null;
+    _watchdog?.cancel();
+    _left = null;
     await stopRing();
     if (!mounted) return;
     setState(() {
@@ -485,12 +650,16 @@ class _MapScreenState extends State<MapScreen> {
     final text = Theme.of(context).textTheme;
     final style = _mapStyle;
     const quick = {
-      'hospital': Icons.local_hospital,
-      'pharmacy': Icons.medication,
-      'atm': Icons.atm,
-      'food': Icons.restaurant,
-      'fuel': Icons.local_gas_station,
-      'police': Icons.local_police,
+      'hospital': (Icons.local_hospital, Color(0xFFE5484D)),
+      'pharmacy': (Icons.medication, Color(0xFF2E9E5B)),
+      'food': (Icons.restaurant, Color(0xFFF76B15)),
+      'atm': (Icons.atm, Color(0xFF6A5AE0)),
+      'fuel': (Icons.local_gas_station, Color(0xFF47607A)),
+      'bus': (Icons.directions_bus, Color(0xFF0B6E99)),
+      'station': (Icons.train, Color(0xFF8E4EC6)),
+      'launch': (Icons.directions_boat, Color(0xFF0090FF)),
+      'hotel': (Icons.hotel, Color(0xFFD6409F)),
+      'police': (Icons.local_police, Color(0xFF3A5BC7)),
     };
     return PopScope(
       canPop: !_tracking,
@@ -501,11 +670,8 @@ class _MapScreenState extends State<MapScreen> {
         key: _scaffold,
         drawer: MenuDrawer(
           strings: s,
-          satellite: _satellite,
-          tilted: _tilted,
           following: _live,
-          onSatellite: (v) => setState(() => _satellite = v),
-          onTilt: _setTilt,
+          onLayers: _openLayers,
           onFollow: _setFollow,
           onLanguage: setLanguage,
           onSearch: _openPlaces,
@@ -520,7 +686,8 @@ class _MapScreenState extends State<MapScreen> {
             const Center(child: CircularProgressIndicator())
           else
             MapLibreMap(
-              styleString: _satellite ? satelliteStyle : style,
+              styleString: composeStyle(style,
+                  satellite: _satellite, rail: _rail, sea: _sea),
               initialCameraPosition:
                   const CameraPosition(target: _dhaka, zoom: 11),
               myLocationEnabled: _located,
@@ -536,6 +703,7 @@ class _MapScreenState extends State<MapScreen> {
                   setState(() => _follow = false),
               onMapCreated: (c) => _map = c,
               onStyleLoadedCallback: _onStyleLoaded,
+              onCameraIdle: _loadReports,
               onMapLongClick: (Point<double> _, LatLng p) => _pick(p),
             ),
           SafeArea(
@@ -566,25 +734,28 @@ class _MapScreenState extends State<MapScreen> {
                 ),
                 const SizedBox(height: 8),
                 SizedBox(
-                  height: 36,
+                  height: 44,
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     clipBehavior: Clip.none,
                     children: [
                       for (final MapEntry(:key, :value) in quick.entries)
                         Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: Floating(
-                            child: InkWell(
-                              onTap: () => _openPlaces(key),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 12),
-                                child: Row(children: [
-                                  Icon(value, size: 16, color: teal),
-                                  const SizedBox(width: 6),
-                                  Text(s.category(key), style: text.labelLarge),
-                                ]),
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Tooltip(
+                            message: s.category(key),
+                            child: Material(
+                              elevation: 4,
+                              shape: const CircleBorder(),
+                              color: value.$2,
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                onTap: () => _openPlaces(key),
+                                child: SizedBox(
+                                    width: 44,
+                                    height: 44,
+                                    child: Icon(value.$1,
+                                        size: 22, color: Colors.white)),
                               ),
                             ),
                           ),
@@ -625,11 +796,7 @@ class _MapScreenState extends State<MapScreen> {
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
                         Floating(
                           child: Column(children: [
-                            _roundButton(
-                                Icons.layers,
-                                s.satellite,
-                                () => setState(() => _satellite = !_satellite),
-                                active: _satellite),
+                            _roundButton(Icons.layers, s.layers, _openLayers),
                             _roundButton(Icons.view_in_ar, s.view3d,
                                 () => _setTilt(!_tilted),
                                 active: _tilted),
@@ -639,6 +806,17 @@ class _MapScreenState extends State<MapScreen> {
                           ]),
                         ),
                         const SizedBox(height: 8),
+                        if (reportsEnabled) ...[
+                          FloatingActionButton.small(
+                            heroTag: 'report',
+                            tooltip: s.report,
+                            backgroundColor: amber,
+                            foregroundColor: navy,
+                            onPressed: _report,
+                            child: const Icon(Icons.add_alert),
+                          ),
+                          const SizedBox(height: 8),
+                        ],
                         FloatingActionButton.small(
                           heroTag: 'emergency',
                           tooltip: s.emergency,
@@ -683,6 +861,16 @@ class _MapScreenState extends State<MapScreen> {
                     _drawTarget();
                   },
                   onStart: _start,
+                  onStreet: () => _open(
+                      'https://www.google.com/maps/@?api=1&map_action=pano'
+                      '&viewpoint=${_target!.latitude},${_target!.longitude}'),
+                  onTransit: () => _open(
+                      'https://www.google.com/maps/dir/?api=1&travelmode=transit'
+                      '&destination=${_target!.latitude},${_target!.longitude}'),
+                  onShare: () => shareText(
+                      'https://www.openstreetmap.org/?mlat=${_target!.latitude}'
+                      '&mlon=${_target!.longitude}#map=16/'
+                      '${_target!.latitude}/${_target!.longitude}'),
                   onStop: _stop,
                   onSnooze: _snoozeAlarm,
                   onClear: () {

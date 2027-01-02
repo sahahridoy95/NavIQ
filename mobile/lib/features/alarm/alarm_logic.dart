@@ -27,3 +27,11 @@ List<(double, double)> circlePoints(double lat, double lon, double radiusM) {
       (lat + dLat * sin(i * pi / 32), lon + dLon * cos(i * pi / 32)),
   ];
 }
+
+/// When GPS is lost on the way (tunnel, inside a bus), ring once the last known
+/// speed would have carried the traveller into the alarm circle.
+bool shouldRingBlind(
+        double lastMetres, double speed, int silentSeconds, double radius) =>
+    silentSeconds >= 60 &&
+    speed > 3 &&
+    lastMetres - speed * silentSeconds <= radius;

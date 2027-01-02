@@ -24,6 +24,9 @@ class TripPanel extends StatelessWidget {
     required this.onStop,
     required this.onSnooze,
     required this.onClear,
+    required this.onStreet,
+    required this.onTransit,
+    required this.onShare,
   });
 
   final Strings strings;
@@ -36,6 +39,7 @@ class TripPanel extends StatelessWidget {
   final ValueChanged<String> onRoute;
   final ValueChanged<double> onRadius;
   final VoidCallback onStart, onStop, onSnooze, onClear;
+  final VoidCallback onStreet, onTransit, onShare;
 
   @override
   Widget build(BuildContext context) {
@@ -45,8 +49,11 @@ class TripPanel extends StatelessWidget {
       return Floating(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: Text(strings.hint,
-              textAlign: TextAlign.center, style: text.bodySmall),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.touch_app, size: 18, color: teal),
+            const SizedBox(width: 6),
+            Text(strings.hint, style: text.labelMedium),
+          ]),
         ),
       );
     }
@@ -102,6 +109,12 @@ class TripPanel extends StatelessWidget {
                   '${formatDistance(r.metres)}',
                   style: text.titleMedium),
         ),
+        IconButton(
+            tooltip: strings.clear,
+            onPressed: onClear,
+            icon: const Icon(Icons.close)),
+      ]),
+      Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
         for (final mode in routeModes)
           IconButton(
             tooltip: mode,
@@ -109,13 +122,22 @@ class TripPanel extends StatelessWidget {
             icon: Icon(switch (mode) {
               'car' => Icons.directions_car,
               'bike' => Icons.directions_bike,
+              'air' => Icons.flight,
               _ => Icons.directions_walk,
             }),
           ),
         IconButton(
-            tooltip: strings.clear,
-            onPressed: onClear,
-            icon: const Icon(Icons.close)),
+            tooltip: strings.transit,
+            onPressed: onTransit,
+            icon: const Icon(Icons.directions_transit)),
+        IconButton(
+            tooltip: strings.street,
+            onPressed: onStreet,
+            icon: const Icon(Icons.streetview)),
+        IconButton(
+            tooltip: strings.share,
+            onPressed: onShare,
+            icon: const Icon(Icons.share)),
       ]),
       if (routing) const LinearProgressIndicator(),
       if (r != null) ...[

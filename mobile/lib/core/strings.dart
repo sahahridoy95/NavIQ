@@ -7,8 +7,7 @@ class Strings {
   String _t(String b, String e) => bn ? b : e;
 
   String get slogan => _t('প্রতিটি পথের সঙ্গী', 'Your companion on every journey');
-  String get hint => _t('গন্তব্য বাছতে ম্যাপে চেপে ধরে রাখুন',
-      'Long-press the map to pick a destination');
+  String get hint => _t('চেপে ধরুন', 'Long-press');
   String get radius => _t('কত দূরে থাকতে জাগাব', 'Wake me within');
   String get start => _t('অ্যালার্ম চালু করুন', 'Start alarm');
   String get stop => _t('বন্ধ করুন', 'Stop');
@@ -71,6 +70,17 @@ class Strings {
   String get saved => _t('সেভ হয়েছে', 'Saved');
   String get saveFailed => _t('সেভ হয়নি', 'Could not save');
 
+  String get layers => _t('লেয়ার', 'Layers');
+  String get railLayer => _t('রেলপথ', 'Railways');
+  String get seaLayer => _t('নৌপথ', 'Waterways');
+  String get reportLayer => _t('লাইভ রিপোর্ট', 'Live reports');
+  String get report => _t('রিপোর্ট করুন', 'Report');
+  String get sent => _t('রিপোর্ট পাঠানো হয়েছে', 'Report sent');
+  String get sendFailed => _t('পাঠানো যায়নি', 'Could not send');
+  String get street => _t('রাস্তার ছবি', 'Street view');
+  String get transit => _t('বাস-ট্রেন (Google Maps)', 'Transit (Google Maps)');
+  String get share => _t('শেয়ার', 'Share');
+
   String get route => _t('রাস্তা দেখুন', 'Directions');
   String get routeFailed => _t('রাস্তা পাওয়া গেল না', 'Could not get a route');
 
@@ -95,6 +105,12 @@ class Strings {
       'shop': ('সুপারশপ', 'Supermarkets'),
       'park': ('পার্ক', 'Parks'),
       'sight': ('দর্শনীয় স্থান', 'Attractions'),
+      'station': ('রেল স্টেশন', 'Railway stations'),
+      'bus': ('বাস স্ট্যান্ড', 'Bus stations'),
+      'launch': ('লঞ্চ ঘাট', 'Launch ghats'),
+      'hotel': ('হোটেল', 'Hotels'),
+      'prayer': ('উপাসনালয়', 'Places of worship'),
+      'school': ('স্কুল', 'Schools'),
     };
     final name = names[key];
     return name == null ? key : _t(name.$1, name.$2);

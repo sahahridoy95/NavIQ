@@ -50,6 +50,9 @@ jobs:
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          # Public by design (row level security guards the data).
+          SUPABASE_URL: https://dsecexbwcdqcgjjsykbk.supabase.co
+          SUPABASE_KEY: sb_publishable_jX4-xf9O9lhAm4ijiBnDNg_RaV_2I1a
         run: |
           DATE=$(TZ=Asia/Dhaka date +%Y.%m.%d)
           echo "DATE=$DATE" >> "$GITHUB_ENV"
@@ -65,7 +68,9 @@ jobs:
             --build-name="$DATE" \
             --build-number=${{ github.run_number }} \
             --dart-define=BUILD=${{ github.run_number }} \
-            --dart-define=VERSION="$DATE"
+            --dart-define=VERSION="$DATE" \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_KEY="$SUPABASE_KEY"
 
       - name: Publish release
         env:
