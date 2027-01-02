@@ -110,8 +110,10 @@ $('chips').append(...CATEGORIES.map(([icon, title, filter]) => {
   b.title = title;
   b.onclick = () => once(async () => {
     const c = map.getCenter();
-    const body = new URLSearchParams({ data: `[out:json][timeout:20];nwr(around:3000,${c.lat},${c.lng})[${filter}];out center 40;` });
+    const body = new URLSearchParams({ data: `[out:json][timeout:20];nwr(around:3000,${c.lat},${c.lng})[${filter}];out center 150;` });
     const { elements } = await json('https://overpass-api.de/api/interpreter', { method: 'POST', body });
+    const far = ({ lat, lon }) => Math.hypot(lat - c.lat, (lon - c.lng) * Math.cos(c.lat * Math.PI / 180));
+    elements.sort((a, b) => far(a.center ?? a) - far(b.center ?? b));
     show(elements.filter(e => e.tags?.name).map(e => {
       const at = e.center ?? e;
       return [e.tags['name:bn'] || e.tags.name, [at.lon, at.lat]];

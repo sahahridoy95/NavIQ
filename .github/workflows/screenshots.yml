@@ -47,6 +47,8 @@ jobs:
         working-directory: mobile
         run: |
           flutter pub get
+          # The emulator's software GPU crashes Flutter's Impeller renderer.
+          sed -i 's|android:name="flutterEmbedding"|android:name="io.flutter.embedding.android.EnableImpeller" android:value="false" />\n        <meta-data\n            android:name="flutterEmbedding"|' android/app/src/main/AndroidManifest.xml
           flutter build apk --release --target-platform android-x64 \
             --dart-define=BUILD=999999 \
             --dart-define=SUPABASE_URL=https://dsecexbwcdqcgjjsykbk.supabase.co \
