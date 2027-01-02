@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NavIQ</title>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map"></div>
+<aside id="panel" class="float">
+  <form id="search"><input id="q" placeholder="🔍 জায়গা খুঁজুন" autocomplete="off"></form>
+  <div id="chips"></div>
+  <div id="modes">
+    <button data-mode="car" title="গাড়ি">🚗</button>
+    <button data-mode="bike" title="সাইকেল">🚲</button>
+    <button data-mode="foot" title="হাঁটা">🚶</button>
+  </div>
+  <p id="info">ম্যাপে ডান-ক্লিক করে গন্তব্য বাছুন</p>
+  <ul id="results"></ul>
+</aside>
+<div id="tools" class="float">
+  <label title="স্যাটেলাইট">🛰️<input type="checkbox" data-layer="satellite"></label>
+  <label title="থ্রিডি">🏔️<input type="checkbox" id="three" checked></label>
+  <label title="রেলপথ">🚆<input type="checkbox" data-layer="rail"></label>
+  <label title="নৌপথ">⛵<input type="checkbox" data-layer="sea"></label>
+  <button id="report" title="রিপোর্ট করুন">🔔</button>
+  <button id="sos" title="জরুরি নম্বর">🆘</button>
+  <button id="about" title="পরিচিতি">ℹ️</button>
+</div>
+<dialog id="dialog"><div id="body"></div><button id="close">✕</button></dialog>
+<script src="vendor/maplibre-gl.js"></script>
+<script type="module" src="main.js"></script>
+</body>
+</html>
