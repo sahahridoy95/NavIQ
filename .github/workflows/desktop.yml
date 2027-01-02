@@ -35,3 +35,8 @@ jobs:
           # Never "latest": the Android app looks there for its updates.
           gh release create "desktop-v$DATE-${{ github.run_number }}" "NavIQ-$DATE-windows.exe" \
             --title "NavIQ Windows $DATE" --notes "Windows installer." --latest=false
+          # A fixed address for the README button.
+          cp "NavIQ-$DATE-windows.exe" NavIQ-windows.exe
+          gh release view windows >/dev/null 2>&1 || gh release create windows \
+            --title "NavIQ Windows (latest)" --notes "Newest Windows installer." --latest=false
+          gh release upload windows NavIQ-windows.exe --clobber

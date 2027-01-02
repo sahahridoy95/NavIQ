@@ -82,7 +82,10 @@ jobs:
           A32="NavIQ-$DATE-arm32.apk"
           cp $OUT/app-arm64-v8a-release.apk "$A64"
           cp $OUT/app-armeabi-v7a-release.apk "$A32"
-          FILES=("$A64" "$A32")
+          # Fixed names too, so the README download buttons never change.
+          cp "$A64" NavIQ-arm64.apk
+          cp "$A32" NavIQ-arm32.apk
+          FILES=("$A64" "$A32" NavIQ-arm64.apk NavIQ-arm32.apk)
           NOTES="Test build with a temporary key. Uninstall the previous build first."
           # In-app update is only offered for builds signed with the permanent key.
           if [ -n "$SIGNED" ]; then

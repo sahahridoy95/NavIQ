@@ -39,6 +39,65 @@ String prepareStyle(String body) {
     'source': 'terrain',
     'paint': {'hillshade-exaggeration': 0.35},
   });
+  // Soft directional light and height-graded walls for the 3D buildings.
+  style['light'] = {
+    'anchor': 'viewport',
+    'position': [1.5, 210, 35],
+    'intensity': 0.4,
+  };
+  for (final layer in layers) {
+    if (layer['type'] != 'fill-extrusion') continue;
+    final paint =
+        (layer['paint'] ??= <String, dynamic>{}) as Map<String, dynamic>;
+    paint['fill-extrusion-color'] = [
+      'interpolate',
+      ['linear'],
+      ['coalesce', ['get', 'render_height'], 6],
+      0,
+      '#e4dcd0',
+      30,
+      '#cfd8e3',
+      120,
+      '#a9bbd0',
+    ];
+    paint['fill-extrusion-vertical-gradient'] = true;
+  }
+  return jsonEncode(style);
+}
+
+/// Satellite with the base map's roads, names and 3D buildings on top.
+String hybridStyle(String base) {
+  final satellite = jsonDecode(satelliteStyle) as Map<String, dynamic>;
+  final style = jsonDecode(base) as Map<String, dynamic>;
+  (style['sources'] as Map<String, dynamic>)['satellite'] =
+      (satellite['sources'] as Map)['satellite'];
+  final layers = <Map<String, dynamic>>[
+    {
+      'id': 'satellite',
+      'type': 'raster',
+      'source': 'satellite',
+      // Colour grading: richer and crisper than the raw mosaic.
+      'paint': {'raster-saturation': 0.2, 'raster-contrast': 0.12},
+    }
+  ];
+  for (final layer in (style['layers'] as List).cast<Map<String, dynamic>>()) {
+    final paint =
+        Map<String, dynamic>.from((layer['paint'] as Map?) ?? const {});
+    switch (layer['type']) {
+      case 'symbol':
+        paint['text-color'] = '#ffffff';
+        paint['text-halo-color'] = 'rgba(0,0,0,0.8)';
+        paint['text-halo-width'] = 1.4;
+      case 'line' when layer['source-layer'] == 'transportation':
+        paint['line-opacity'] = 0.4;
+      case 'fill-extrusion':
+        paint['fill-extrusion-opacity'] = 0.8;
+      default:
+        continue;
+    }
+    layers.add({...layer, 'paint': paint});
+  }
+  style['layers'] = layers;
   return jsonEncode(style);
 }
 
@@ -51,7 +110,11 @@ const _overlays = {
 String composeStyle(String base,
     {required bool satellite, required bool rail, required bool sea}) {
   final chosen = [if (rail) 'rail', if (sea) 'sea'];
-  final source = satellite ? satelliteStyle : base;
+  final source = !satellite
+      ? base
+      : base.startsWith('{')
+          ? hybridStyle(base)
+          : satelliteStyle;
   if (chosen.isEmpty || !source.startsWith('{')) return source;
   final style = jsonDecode(source) as Map<String, dynamic>;
   for (final id in chosen) {
@@ -66,7 +129,7 @@ String composeStyle(String base,
 }
 
 Future<File> _file() async => File(
-    '${(await getApplicationSupportDirectory()).path}/style_v2.json');
+    '${(await getApplicationSupportDirectory()).path}/style_v3.json');
 
 Future<String> _fetch() async {
   final style = prepareStyle(await httpText(Uri.parse(styleUrl)));

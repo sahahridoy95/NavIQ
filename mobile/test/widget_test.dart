@@ -16,6 +16,7 @@ import 'package:app/features/emergency/sos_contacts.dart';
 import 'package:app/features/places/category_style.dart';
 import 'package:app/features/share/live_share.dart';
 import 'package:app/features/weather/weather.dart';
+import 'package:app/features/live/route_follow.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -186,5 +187,22 @@ void main() {
         '"precipitation_probability_max":[5]}}');
     expect(f.hours.single.temp, 21);
     expect(f.days.single.min, 14);
+  });
+
+  test('route progress measures the distance off and left', () {
+    const route = [(23.0, 90.0), (23.0, 90.01), (23.0, 90.02)];
+    final on = routeProgress(route, 23.0, 90.005);
+    expect(on.off, lessThan(1));
+    expect(on.left, closeTo(1535, 20));
+    expect(routeProgress(route, 23.001, 90.005).off, closeTo(111, 2));
+    expect(bearingDeg(23, 90, 23, 90.01), closeTo(90, 0.1));
+  });
+
+  test('satellite keeps roads, names and buildings', () {
+    final style = jsonDecode(hybridStyle('{"sources":{},"layers":['
+        '{"id":"bg","type":"background"},{"id":"n","type":"symbol"},'
+        '{"id":"b","type":"fill-extrusion"}]}')) as Map;
+    expect((style['layers'] as List).map((l) => (l as Map)['id']),
+        ['satellite', 'n', 'b']);
   });
 }

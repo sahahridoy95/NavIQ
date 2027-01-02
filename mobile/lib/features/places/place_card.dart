@@ -53,6 +53,8 @@ class PlaceCard extends StatelessWidget {
             if (place.phone.isNotEmpty)
               action(Icons.call, place.phone,
                   () => dial(place.phone).catchError((_) {})),
+            action(Icons.threed_rotation, strings.view3d,
+                () => Navigator.pop(context, 'orbit')),
             action(Icons.streetview, strings.street,
                 () => open(streetViewUrl(place.lat, place.lon))),
             action(Icons.satellite_alt, strings.satellite,

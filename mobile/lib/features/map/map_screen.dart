@@ -12,11 +12,14 @@ import '../../core/strings.dart';
 import '../../core/theme.dart';
 import '../alarm/alarm_bridge.dart';
 import '../alarm/alarm_logic.dart';
+import '../alarm/celebration.dart';
 import '../emergency/emergency_sheet.dart';
 import '../layers/layers_sheet.dart';
 import '../markers/pins.dart';
+import '../markers/vehicles.dart';
 import '../reports/reports.dart';
 import '../live/live_hud.dart';
+import '../live/route_follow.dart';
 import '../menu/about_sheet.dart';
 import '../menu/menu_drawer.dart';
 import '../update/update_dialog.dart';
@@ -60,6 +63,16 @@ class _MapScreenState extends State<MapScreen> {
   bool _showReports = true;
   List<Report> _reports = const [];
   DateTime _reportsAt = DateTime(0);
+  String _kind = 'walk';
+  Symbol? _me;
+  LatLng? _meAt;
+  double _heading = 0;
+  bool _placingMe = false;
+  String _routeMode = 'car';
+  double? _routeLeft;
+  int _offCount = 0;
+  DateTime _reroutedAt = DateTime(0);
+  int _orbit = 0;
   LiveShare? _share;
   bool _startingShare = false;
   DateTime _sharedAt = DateTime(0);
@@ -156,10 +169,91 @@ class _MapScreenState extends State<MapScreen> {
     });
   }
 
-  void _stopLive() => setState(() {
-        _live = false;
-        _follow = false;
-      });
+  void _stopLive() {
+    setState(() {
+      _live = false;
+      _follow = false;
+      _routeLeft = null;
+    });
+    final me = _me;
+    _me = null;
+    _meAt = null;
+    if (me != null) _map?.removeSymbol(me).catchError((_) {});
+  }
+
+  /// The traveller's model, turned to the direction of travel.
+  Future<void> _placeMe() async {
+    final map = _map;
+    final at = _meAt;
+    if (map == null || at == null || !_live || _placingMe) return;
+    _placingMe = true;
+    try {
+      final options = SymbolOptions(
+          geometry: at,
+          iconImage: 'me-$_kind',
+          iconSize: 0.9,
+          iconRotate: (_heading - (map.cameraPosition?.bearing ?? 0)) % 360,
+          iconAnchor: 'center',
+          zIndex: 10);
+      final me = _me;
+      if (me == null) {
+        _me = await map.addSymbol(options);
+      } else {
+        await map.updateSymbol(me, options);
+      }
+    } catch (_) {
+      _me = null; // Style is reloading.
+    } finally {
+      _placingMe = false;
+    }
+  }
+
+  void _setKind(String kind) {
+    setState(() => _kind = kind);
+    _placeMe();
+  }
+
+  /// Remaining distance, and a fresh route after clearly leaving this one.
+  Future<void> _followRoute(LatLng p) async {
+    final route = _route;
+    final t = _target;
+    if (route == null || t == null) return;
+    final progress = routeProgress(route.points, p.latitude, p.longitude);
+    setState(() => _routeLeft = progress.left);
+    _offCount = progress.off > 60 ? _offCount + 1 : 0;
+    if (_offCount < 3 ||
+        _routeMode == 'air' ||
+        _routing ||
+        DateTime.now().difference(_reroutedAt).inSeconds < 30) {
+      return;
+    }
+    _reroutedAt = DateTime.now();
+    _offCount = 0;
+    try {
+      final fresh = await fetchRoute(
+          _routeMode, p.latitude, p.longitude, t.latitude, t.longitude);
+      if (!mounted || _target != t) return;
+      setState(() => _route = fresh);
+      await _drawTarget();
+    } catch (_) {} // Offline: keep the old route.
+  }
+
+  /// A slow fly-around at street level; press again or touch stop to end.
+  Future<void> _orbitAt(LatLng at) async {
+    final run = ++_orbit;
+    setState(() {
+      _tilted = true;
+      _follow = false;
+    });
+    for (var turn = 0; turn <= 4; turn++) {
+      if (!mounted || run != _orbit) return;
+      await _map?.animateCamera(
+          CameraUpdate.newCameraPosition(CameraPosition(
+              target: at, zoom: 17.4, tilt: 60, bearing: turn * 90.0 % 360)),
+          duration: const Duration(milliseconds: 2600));
+      await Future<void>.delayed(const Duration(milliseconds: 2600));
+    }
+  }
 
   Future<void> _saveTrack() async {
     final points = [
@@ -181,6 +275,18 @@ class _MapScreenState extends State<MapScreen> {
     setState(() => _speed = at.speed ?? 0);
     if ((at.horizontalAccuracy ?? 999) > 50) return;
     final p = at.position;
+    final before = _meAt;
+    if (before == null ||
+        distanceM(before.latitude, before.longitude, p.latitude, p.longitude) >
+            4) {
+      if (before != null) {
+        _heading = bearingDeg(
+            before.latitude, before.longitude, p.latitude, p.longitude);
+      }
+      _meAt = p;
+    }
+    _placeMe();
+    _followRoute(p);
     if (_trail.isNotEmpty) {
       final last = _trail.last;
       final step = distanceM(
@@ -496,7 +602,12 @@ class _MapScreenState extends State<MapScreen> {
       showDragHandle: true,
       builder: (_) => PlaceCard(strings: s, place: place, metres: metres),
     );
-    if (action != 'go' || !mounted || _tracking) return;
+    if (!mounted) return;
+    if (action == 'orbit') {
+      await _orbitAt(LatLng(place.lat, place.lon));
+      return;
+    }
+    if (action != 'go' || _tracking) return;
     _pick(LatLng(place.lat, place.lon));
     await _showRoute('car');
   }
@@ -538,6 +649,9 @@ class _MapScreenState extends State<MapScreen> {
     if (map == null) return;
     try {
       await map.addImage('pin-target', await pinImage(Icons.flag, amber));
+      for (final key in travelKinds.keys) {
+        await map.addImage('me-$key', await vehicleImage(key));
+      }
       await map.addImage('pin-place', await pinImage(Icons.place, ocean));
       for (final MapEntry(:key, :value) in categoryStyle.entries) {
         await map.addImage('pin-$key', await pinImage(value.$1, value.$2));
@@ -580,6 +694,7 @@ class _MapScreenState extends State<MapScreen> {
     final t = _target;
     if (map == null) return;
     await map.clearSymbols();
+    _me = null;
     await map.clearFills();
     await map.clearLines();
     _trailLine = null;
@@ -587,7 +702,13 @@ class _MapScreenState extends State<MapScreen> {
     final route = _route;
     if (route != null) {
       final line = [for (final (lat, lon) in route.points) LatLng(lat, lon)];
-      // White casing under the blue line, as on common map apps.
+      // A soft glow, then a white casing under the blue line.
+      await map.addLine(LineOptions(
+          geometry: line,
+          lineColor: '#4CC3FF',
+          lineWidth: 18,
+          lineBlur: 10,
+          lineOpacity: 0.55));
       await map.addLine(
           LineOptions(geometry: line, lineColor: '#FFFFFF', lineWidth: 9));
       await map.addLine(
@@ -631,6 +752,7 @@ class _MapScreenState extends State<MapScreen> {
       });
     }
     if (symbols.isNotEmpty) await map.addSymbols(symbols, data);
+    await _placeMe();
   }
 
   /// Reports for the visible area, at most every 30 seconds unless [force].
@@ -707,6 +829,7 @@ class _MapScreenState extends State<MapScreen> {
 
   void _resetRoute() {
     _route = null;
+    _routeLeft = null;
     _weather = null;
   }
 
@@ -723,7 +846,17 @@ class _MapScreenState extends State<MapScreen> {
       final route = await fetchRoute(
           mode, me.latitude, me.longitude, t.latitude, t.longitude);
       if (!mounted || _target != t) return;
-      setState(() => _route = route);
+      setState(() {
+        _route = route;
+        _routeMode = mode;
+        _routeLeft = route.metres;
+        _kind = switch (mode) {
+          'bike' => 'cycle',
+          'foot' => 'walk',
+          'air' => 'plane',
+          _ => const ['cng', 'moto', 'bus'].contains(_kind) ? _kind : 'car',
+        };
+      });
       await _drawTarget();
       // Weather is extra: a failure must not hide the route.
       try {
@@ -915,6 +1048,7 @@ class _MapScreenState extends State<MapScreen> {
               onCameraIdle: _loadReports,
               onMapLongClick: (Point<double> _, LatLng p) => _pick(p),
             ),
+          if (_ringing) const Positioned.fill(child: Celebration()),
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.all(12),
@@ -1053,9 +1187,17 @@ class _MapScreenState extends State<MapScreen> {
                         Floating(
                           child: Column(children: [
                             _roundButton(Icons.layers, s.layers, _openLayers),
-                            _roundButton(Icons.view_in_ar, s.view3d,
-                                () => _setTilt(!_tilted),
-                                active: _tilted),
+                            _roundButton(Icons.view_in_ar, s.view3d, () {
+                              _orbit++;
+                              _setTilt(!_tilted);
+                            }, active: _tilted),
+                            _roundButton(Icons.threed_rotation, 'Street 3D', () {
+                              final at = _target ??
+                                  _meAt ??
+                                  _map?.cameraPosition?.target ??
+                                  _dhaka;
+                              _orbitAt(at);
+                            }),
                             _roundButton(Icons.navigation, s.live,
                                 () => _setFollow(true),
                                 active: _follow),
@@ -1103,6 +1245,16 @@ class _MapScreenState extends State<MapScreen> {
                           padding: const EdgeInsets.only(bottom: 8),
                           child: LiveHud(
                     strings: s,
+                    kind: _kind,
+                            onKind: _setKind,
+                            left: _routeLeft,
+                            eta: _routeLeft == null ||
+                                    _route == null ||
+                                    _route!.metres <= 0
+                                ? null
+                                : _route!.seconds *
+                                    _routeLeft! /
+                                    _route!.metres,
                     speed: _speed,
                     travelled: _travelled,
                     onSave: _trail.length < 2 ? null : _saveTrack,
