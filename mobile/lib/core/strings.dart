@@ -64,6 +64,13 @@ class Strings {
       'NavIQ-কে অ্যাপ ইনস্টলের অনুমতি দিয়ে ফিরে এসে আবার চাপুন',
       'Allow NavIQ to install apps, then come back and press again');
 
+  String get mapSection => _t('ম্যাপ', 'Map');
+  String get toolsSection => _t('টুলস', 'Tools');
+  String get destination => _t('গন্তব্য', 'Destination');
+  String get saveTrack => _t('ট্র্যাক সেভ', 'Save track');
+  String get saved => _t('সেভ হয়েছে', 'Saved');
+  String get saveFailed => _t('সেভ হয়নি', 'Could not save');
+
   String get route => _t('রাস্তা দেখুন', 'Directions');
   String get routeFailed => _t('রাস্তা পাওয়া গেল না', 'Could not get a route');
 

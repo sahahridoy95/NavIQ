@@ -1,6 +1,7 @@
 package com.naviq.app
 
 import android.content.ActivityNotFoundException
+import android.content.ContentValues
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -12,6 +13,7 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
+import android.provider.MediaStore
 import android.provider.Settings
 import android.os.Build
 import android.os.VibrationEffect
@@ -47,6 +49,11 @@ class MainActivity : FlutterActivity() {
                     } catch (e: Exception) {
                         result.error("install", e.message, null)
                     }
+                    "saveDownload" -> return@setMethodCallHandler try {
+                        result.success(saveDownload(call.argument<String>("name")!!, call.argument<String>("content")!!))
+                    } catch (e: Exception) {
+                        result.error("save", e.message, null)
+                    }
                     "moveToBack" -> moveTaskToBack(true)
                     "askNotifications" -> if (Build.VERSION.SDK_INT >= 33) {
                         requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
@@ -55,6 +62,19 @@ class MainActivity : FlutterActivity() {
                 }
                 result.success(null)
             }
+    }
+
+    /** Writes a file to the public Download folder; needs Android 10+. */
+    private fun saveDownload(name: String, content: String): Boolean {
+        if (Build.VERSION.SDK_INT < 29) return false
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, "application/gpx+xml")
+        }
+        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: return false
+        contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray()) } ?: return false
+        return true
     }
 
     /** Checks the download, then hands it to Android's installer. */

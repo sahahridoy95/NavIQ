@@ -16,3 +16,8 @@ Future<String> installApk(String path, String sha256) async =>
     await _channel.invokeMethod<String>(
         'install', {'path': path, 'sha256': sha256}) ??
     'corrupt';
+
+Future<bool> saveToDownloads(String name, String content) async =>
+    await _channel.invokeMethod<bool>(
+        'saveDownload', {'name': name, 'content': content}) ??
+    false;

@@ -2,6 +2,8 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import 'theme.dart';
+
 /// Dots that fade out towards the bottom-left, like print halftone.
 class HalftonePainter extends CustomPainter {
   const HalftonePainter(this.color);
@@ -24,73 +26,42 @@ class HalftonePainter extends CustomPainter {
   bool shouldRepaint(HalftonePainter old) => old.color != color;
 }
 
-/// Gradient card with a cut corner that sinks when pressed.
-class PressCard extends StatefulWidget {
-  const PressCard(
-      {super.key,
-      required this.icon,
-      required this.label,
-      required this.colors,
-      required this.onTap});
+/// Small rounded gradient square holding an icon.
+class IconBadge extends StatelessWidget {
+  const IconBadge(this.icon, {super.key, this.colors = const [teal, ocean]});
 
   final IconData icon;
-  final String label;
   final List<Color> colors;
-  final VoidCallback onTap;
 
   @override
-  State<PressCard> createState() => _PressCardState();
+  Widget build(BuildContext context) => Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: colors),
+        ),
+        child: Icon(icon, size: 19, color: Colors.white),
+      );
 }
 
-class _PressCardState extends State<PressCard> {
-  bool _down = false;
+/// Floating surface used for everything drawn over the map.
+class Floating extends StatelessWidget {
+  const Floating({super.key, required this.child, this.radius = 24});
+
+  final Widget child;
+  final double radius;
 
   @override
-  Widget build(BuildContext context) {
-    const shape = RoundedRectangleBorder(
-        borderRadius: BorderRadius.only(
-            topLeft: Radius.circular(28),
-            bottomRight: Radius.circular(28),
-            topRight: Radius.circular(8),
-            bottomLeft: Radius.circular(8)));
-    return AnimatedScale(
-      scale: _down ? 0.94 : 1,
-      duration: const Duration(milliseconds: 100),
-      child: Material(
-        elevation: _down ? 1 : 6,
-        shape: shape,
+  Widget build(BuildContext context) => Material(
+        elevation: 4,
+        shadowColor: Colors.black45,
+        borderRadius: BorderRadius.circular(radius),
         clipBehavior: Clip.antiAlias,
-        child: Ink(
-          decoration: BoxDecoration(
-              gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: widget.colors)),
-          child: InkWell(
-            onTap: widget.onTap,
-            onHighlightChanged: (v) => setState(() => _down = v),
-            child: CustomPaint(
-              painter: const HalftonePainter(Colors.white),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(widget.icon, color: Colors.white, size: 28),
-                    const SizedBox(height: 6),
-                    Text(widget.label,
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            color: Colors.white, fontWeight: FontWeight.w600)),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+        color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.96),
+        child: child,
+      );
 }

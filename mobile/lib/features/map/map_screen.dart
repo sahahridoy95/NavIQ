@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:geolocator_android/geolocator_android.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
+import '../../core/fancy.dart';
 import '../../core/language.dart';
 import '../../core/strings.dart';
 import '../../core/theme.dart';
@@ -21,10 +22,11 @@ import '../offline/offline_sheet.dart';
 import '../places/places.dart';
 import '../places/places_sheet.dart';
 import '../route/route_service.dart';
+import '../track/gpx.dart';
+import 'map_style.dart';
 import 'satellite_style.dart';
 import 'trip_panel.dart';
 
-const _style = 'https://tiles.openfreemap.org/styles/liberty';
 const _dhaka = LatLng(23.8103, 90.4125);
 
 class MapScreen extends StatefulWidget {
@@ -48,7 +50,10 @@ class _MapScreenState extends State<MapScreen> {
   bool _satellite = false;
   bool _centred = false;
   final _scaffold = GlobalKey<ScaffoldState>();
-  bool _follow = false;
+  bool _live = false; // recording the trip
+  bool _follow = false; // camera follows the traveller
+  String? _mapStyle;
+  final List<DateTime> _times = [];
   final List<LatLng> _trail = [];
   Line? _trailLine;
   double _speed = 0;
@@ -66,6 +71,9 @@ class _MapScreenState extends State<MapScreen> {
     super.initState();
     appStrings.addListener(_onLanguage);
     _findUpdate(silent: true);
+    loadMapStyle().then((style) {
+      if (mounted) setState(() => _mapStyle = style);
+    });
   }
 
   Future<void> _findUpdate({bool silent = false}) async {
@@ -96,30 +104,57 @@ class _MapScreenState extends State<MapScreen> {
     _map?.animateCamera(CameraUpdate.tiltTo(on ? 60 : 0));
   }
 
+  /// Starts live tracking, or re-centres a trip already being recorded.
   Future<void> _setFollow(bool on) async {
     if (!on) {
-      setState(() => _follow = false);
+      _stopLive();
       return;
     }
     if (!await _ensureLocation() || !mounted) return;
-    _trail.clear();
-    final line = _trailLine;
-    _trailLine = null;
-    if (line != null) await _map?.removeLine(line);
+    if (!_live) {
+      _trail.clear();
+      _times.clear();
+      final line = _trailLine;
+      _trailLine = null;
+      if (line != null) await _map?.removeLine(line);
+    }
     // Set the view first: moving the camera afterwards would end following.
     await _map?.animateCamera(CameraUpdate.zoomTo(17));
     await _map?.animateCamera(CameraUpdate.tiltTo(55));
     if (!mounted) return;
     setState(() {
+      if (!_live) {
+        _speed = 0;
+        _travelled = 0;
+      }
+      _live = true;
       _follow = true;
       _tilted = true;
-      _speed = 0;
-      _travelled = 0;
     });
   }
 
+  void _stopLive() => setState(() {
+        _live = false;
+        _follow = false;
+      });
+
+  Future<void> _saveTrack() async {
+    final points = [
+      for (var i = 0; i < _trail.length; i++)
+        (_trail[i].latitude, _trail[i].longitude, _times[i])
+    ];
+    final now = DateTime.now().toIso8601String();
+    final name = 'NavIQ-${now.substring(0, 19).replaceAll(':', '-')}.gpx';
+    try {
+      final ok = await saveToDownloads(name, gpxTrack(points));
+      if (mounted) _say(ok ? '${s.saved}: Download/$name' : s.saveFailed);
+    } catch (_) {
+      if (mounted) _say(s.saveFailed);
+    }
+  }
+
   Future<void> _onLocation(UserLocation at) async {
-    if (!_follow || !mounted) return;
+    if (!_live || !mounted) return;
     setState(() => _speed = at.speed ?? 0);
     if ((at.horizontalAccuracy ?? 999) > 50) return;
     final p = at.position;
@@ -131,6 +166,8 @@ class _MapScreenState extends State<MapScreen> {
       setState(() => _travelled += step);
     }
     _trail.add(p);
+    _times.add(DateTime.now());
+    if (_trail.length == 2) setState(() {}); // Enables the save button.
     await _drawTrail();
   }
 
@@ -211,7 +248,7 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
-  Future<void> _openPlaces() async {
+  Future<void> _openPlaces([String? category]) async {
     final at = _map?.cameraPosition?.target ?? _dhaka;
     LatLng from = at;
     if (_located) {
@@ -225,8 +262,11 @@ class _MapScreenState extends State<MapScreen> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) =>
-          PlacesSheet(strings: s, lat: from.latitude, lon: from.longitude),
+      builder: (_) => PlacesSheet(
+          strings: s,
+          lat: from.latitude,
+          lon: from.longitude,
+          category: category),
     );
     if (pick == null || !mounted) return;
     final chosen = LatLng(pick.chosen.lat, pick.chosen.lon);
@@ -248,7 +288,7 @@ class _MapScreenState extends State<MapScreen> {
       context: context,
       showDragHandle: true,
       builder: (_) =>
-          OfflineSheet(strings: s, bounds: bounds, styleUrl: _style),
+          OfflineSheet(strings: s, bounds: bounds, styleUrl: styleUrl),
     );
   }
 
@@ -427,9 +467,31 @@ class _MapScreenState extends State<MapScreen> {
         ),
       );
 
+  Widget _roundButton(IconData icon, String tip, VoidCallback onTap,
+          {bool active = false}) =>
+      IconButton(
+        tooltip: tip,
+        onPressed: onTap,
+        isSelected: active,
+        style: active
+            ? IconButton.styleFrom(
+                backgroundColor: teal, foregroundColor: Colors.white)
+            : null,
+        icon: Icon(icon),
+      );
+
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final style = _mapStyle;
+    const quick = {
+      'hospital': Icons.local_hospital,
+      'pharmacy': Icons.medication,
+      'atm': Icons.atm,
+      'food': Icons.restaurant,
+      'fuel': Icons.local_gas_station,
+      'police': Icons.local_police,
+    };
     return PopScope(
       canPop: !_tracking,
       onPopInvokedWithResult: (didPop, _) {
@@ -441,7 +503,7 @@ class _MapScreenState extends State<MapScreen> {
           strings: s,
           satellite: _satellite,
           tilted: _tilted,
-          following: _follow,
+          following: _live,
           onSatellite: (v) => setState(() => _satellite = v),
           onTilt: _setTilt,
           onFollow: _setFollow,
@@ -454,107 +516,157 @@ class _MapScreenState extends State<MapScreen> {
           onAbout: _openAbout,
         ),
         body: Stack(children: [
-          MapLibreMap(
-            styleString: _satellite ? satelliteStyle : _style,
-            initialCameraPosition:
-                const CameraPosition(target: _dhaka, zoom: 11),
-            myLocationEnabled: _located,
-            trackCameraPosition: true,
-            myLocationTrackingMode: _follow
-                ? MyLocationTrackingMode.trackingGps
-                : MyLocationTrackingMode.none,
-            myLocationRenderMode: _follow
-                ? MyLocationRenderMode.gps
-                : MyLocationRenderMode.normal,
-            onUserLocationUpdated: _onLocation,
-            onCameraTrackingDismissed: () => setState(() => _follow = false),
-            onMapCreated: (c) => _map = c,
-            onStyleLoadedCallback: _onStyleLoaded,
-            onMapLongClick: (Point<double> _, LatLng p) => _pick(p),
-          ),
+          if (style == null)
+            const Center(child: CircularProgressIndicator())
+          else
+            MapLibreMap(
+              styleString: _satellite ? satelliteStyle : style,
+              initialCameraPosition:
+                  const CameraPosition(target: _dhaka, zoom: 11),
+              myLocationEnabled: _located,
+              trackCameraPosition: true,
+              myLocationTrackingMode: _follow
+                  ? MyLocationTrackingMode.trackingGps
+                  : MyLocationTrackingMode.none,
+              myLocationRenderMode: _live
+                  ? MyLocationRenderMode.gps
+                  : MyLocationRenderMode.normal,
+              onUserLocationUpdated: _onLocation,
+              onCameraTrackingDismissed: () =>
+                  setState(() => _follow = false),
+              onMapCreated: (c) => _map = c,
+              onStyleLoadedCallback: _onStyleLoaded,
+              onMapLongClick: (Point<double> _, LatLng p) => _pick(p),
+            ),
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Column(children: [
-                Material(
-                  elevation: 6,
-                  borderRadius: BorderRadius.circular(28),
-                  color: scheme.surface.withValues(alpha: 0.96),
+                Floating(
                   child: Row(children: [
                     IconButton(
                       tooltip: s.menu,
                       onPressed: () => _scaffold.currentState?.openDrawer(),
-                      icon: const Icon(Icons.menu, color: teal),
+                      icon: const Icon(Icons.menu),
                     ),
                     Expanded(
                       child: InkWell(
                         onTap: _openPlaces,
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          child: Text(s.search),
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          child: Text(s.search, style: text.bodyLarge),
                         ),
                       ),
                     ),
-                    IconButton(
-                      tooltip: s.search,
-                      onPressed: _openPlaces,
-                      icon: const Icon(Icons.search),
+                    const Padding(
+                      padding: EdgeInsets.only(right: 6),
+                      child: IconBadge(Icons.public),
                     ),
                   ]),
                 ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 36,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    clipBehavior: Clip.none,
+                    children: [
+                      for (final MapEntry(:key, :value) in quick.entries)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: Floating(
+                            child: InkWell(
+                              onTap: () => _openPlaces(key),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12),
+                                child: Row(children: [
+                                  Icon(value, size: 16, color: teal),
+                                  const SizedBox(width: 6),
+                                  Text(s.category(key), style: text.labelLarge),
+                                ]),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
                 if (_update != null)
-                  Card(
-                    color: amber,
-                    child: ListTile(
-                      leading: const Icon(Icons.system_update, color: navy),
-                      title: Text('${s.updateReady} ${_update!.version}',
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: ActionChip(
+                      backgroundColor: amber,
+                      avatar:
+                          const Icon(Icons.system_update, size: 18, color: navy),
+                      label: Text('${s.updateReady} ${_update!.version}',
                           style: const TextStyle(color: navy)),
-                      onTap: () => _showUpdate(_update!),
+                      onPressed: () => _showUpdate(_update!),
                     ),
                   ),
-                if (_follow)
-                  LiveHud(strings: this.s, speed: _speed, travelled: _travelled),
                 if (_satellite)
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 4),
-                      child: Text(satelliteCredit,
-                          style: Theme.of(context).textTheme.labelSmall),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Floating(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        child: Text(satelliteCredit, style: text.labelSmall),
+                      ),
                     ),
                   ),
-                // Scrolls instead of overflowing when the panel is tall.
+                // Scrolls instead of overflowing when space is short.
                 Expanded(
                   child: Align(
-                  alignment: Alignment.bottomRight,
-                  child: SingleChildScrollView(
-                  reverse: true,
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    FloatingActionButton.small(
-                      heroTag: 'emergency',
-                      tooltip: s.emergency,
-                      backgroundColor: Colors.red.shade700,
-                      foregroundColor: Colors.white,
-                      onPressed: _openEmergency,
-                      child: const Icon(Icons.sos),
+                    alignment: Alignment.bottomRight,
+                    child: SingleChildScrollView(
+                      reverse: true,
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        Floating(
+                          child: Column(children: [
+                            _roundButton(
+                                Icons.layers,
+                                s.satellite,
+                                () => setState(() => _satellite = !_satellite),
+                                active: _satellite),
+                            _roundButton(Icons.view_in_ar, s.view3d,
+                                () => _setTilt(!_tilted),
+                                active: _tilted),
+                            _roundButton(Icons.navigation, s.live,
+                                () => _setFollow(true),
+                                active: _follow),
+                          ]),
+                        ),
+                        const SizedBox(height: 8),
+                        FloatingActionButton.small(
+                          heroTag: 'emergency',
+                          tooltip: s.emergency,
+                          backgroundColor: Colors.red.shade700,
+                          foregroundColor: Colors.white,
+                          onPressed: _openEmergency,
+                          child: const Icon(Icons.sos),
+                        ),
+                        const SizedBox(height: 8),
+                        FloatingActionButton.small(
+                          heroTag: 'me',
+                          onPressed: _goToMe,
+                          child: const Icon(Icons.my_location),
+                        ),
+                      ]),
                     ),
-                    const SizedBox(height: 8),
-                    FloatingActionButton.small(
-                      heroTag: 'follow',
-                      tooltip: s.live,
-                      backgroundColor: _follow ? amber : null,
-                      onPressed: () => _setFollow(!_follow),
-                      child: const Icon(Icons.navigation),
-                    ),
-                    const SizedBox(height: 8),
-                    FloatingActionButton(
-                      heroTag: 'me',
-                      onPressed: _goToMe,
-                      child: const Icon(Icons.my_location),
-                    ),
-                  ]),
-                ))),
-                const SizedBox(height: 12),
+                  ),
+                ),
+                if (_live) ...[
+                  LiveHud(
+                    strings: s,
+                    speed: _speed,
+                    travelled: _travelled,
+                    onSave: _trail.length < 2 ? null : _saveTrack,
+                    onStop: _stopLive,
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 TripPanel(
                   strings: s,
                   hasTarget: _target != null,

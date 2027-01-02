@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/fancy.dart';
 import '../../core/strings.dart';
 import '../../core/theme.dart';
 import '../alarm/alarm_logic.dart';
@@ -39,10 +40,19 @@ class TripPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    return Card(
-      margin: EdgeInsets.zero,
+    // With nothing picked only a small hint covers the map.
+    if (!hasTarget && !tracking && !ringing) {
+      return Floating(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Text(strings.hint,
+              textAlign: TextAlign.center, style: text.bodySmall),
+        ),
+      );
+    }
+    return Floating(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -65,23 +75,33 @@ class TripPanel extends StatelessWidget {
     }
     if (tracking) {
       return [
-        Text(strings.remaining, textAlign: TextAlign.center),
-        Text(left == null ? '…' : formatDistance(left!),
-            textAlign: TextAlign.center, style: text.displaySmall),
-        const SizedBox(height: 8),
-        FilledButton.tonal(onPressed: onStop, child: Text(strings.stop)),
-      ];
-    }
-    if (!hasTarget) {
-      return [
-        Text(strings.hint,
-            textAlign: TextAlign.center, style: text.titleMedium),
+        Row(children: [
+          const IconBadge(Icons.alarm_on, colors: [amber, Color(0xFFD9641E)]),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(strings.remaining, style: text.labelMedium),
+                  Text(left == null ? '…' : formatDistance(left!),
+                      style: text.headlineSmall),
+                ]),
+          ),
+          FilledButton.tonal(onPressed: onStop, child: Text(strings.stop)),
+        ]),
       ];
     }
     final r = route, w = weather;
     return [
-      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Text(strings.route),
+      Row(children: [
+        Expanded(
+          child: r == null
+              ? Text(strings.destination, style: text.titleMedium)
+              : Text(
+                  '${formatDuration(r.seconds, strings.bn)} · '
+                  '${formatDistance(r.metres)}',
+                  style: text.titleMedium),
+        ),
         for (final mode in routeModes)
           IconButton(
             tooltip: mode,
@@ -92,43 +112,40 @@ class TripPanel extends StatelessWidget {
               _ => Icons.directions_walk,
             }),
           ),
+        IconButton(
+            tooltip: strings.clear,
+            onPressed: onClear,
+            icon: const Icon(Icons.close)),
       ]),
       if (routing) const LinearProgressIndicator(),
       if (r != null) ...[
-        Text(
-            '${formatDistance(r.metres)} · '
-            '${formatDuration(r.seconds, strings.bn)}',
-            textAlign: TextAlign.center,
-            style: text.titleLarge),
         if (w != null)
-          Text(
-              '${strings.weather(weatherKind(w.code))} · '
-              '${w.celsius.round()}°C',
-              textAlign: TextAlign.center),
-        Text(
-            '© OpenStreetMap · openstreetmap.org/fixthemap · Open-Meteo',
-            textAlign: TextAlign.center,
+          Text('${strings.weather(weatherKind(w.code))} · '
+              '${w.celsius.round()}°C'),
+        Text('© OpenStreetMap · openstreetmap.org/fixthemap · Open-Meteo',
             style: text.labelSmall),
       ],
-      Text(strings.radius),
-      Wrap(
-        spacing: 8,
-        children: [
+      const SizedBox(height: 4),
+      Text(strings.radius, style: text.labelMedium),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [
           for (final r in const [500.0, 1000.0, 2000.0, 5000.0, 10000.0])
-            ChoiceChip(
-              label: Text(formatDistance(r)),
-              selected: radius == r,
-              onSelected: (_) => onRadius(r),
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: ChoiceChip(
+                label: Text(formatDistance(r)),
+                selected: radius == r,
+                onSelected: (_) => onRadius(r),
+              ),
             ),
-        ],
+        ]),
       ),
-      const SizedBox(height: 8),
       FilledButton.icon(
         onPressed: onStart,
-        icon: const Icon(Icons.alarm),
+        icon: const Icon(Icons.alarm, size: 18),
         label: Text(strings.start),
       ),
-      TextButton(onPressed: onClear, child: Text(strings.clear)),
     ];
   }
 }

@@ -8,7 +8,14 @@ typedef PlacesPick = ({List<Place> all, Place chosen});
 
 class PlacesSheet extends StatefulWidget {
   const PlacesSheet(
-      {super.key, required this.strings, required this.lat, required this.lon});
+      {super.key,
+      required this.strings,
+      required this.lat,
+      required this.lon,
+      this.category});
+
+  /// Category to load as soon as the sheet opens.
+  final String? category;
 
   final Strings strings;
   final double lat, lon;
@@ -23,6 +30,13 @@ class _PlacesSheetState extends State<PlacesSheet> {
   bool _busy = false;
 
   Strings get s => widget.strings;
+
+  @override
+  void initState() {
+    super.initState();
+    final key = widget.category;
+    if (key != null) _load(() => nearby(key, widget.lat, widget.lon));
+  }
 
   Future<void> _load(Future<(List<Place>, bool)> Function() fetch) async {
     if (_busy) return; // also keeps us within the services' usage limits

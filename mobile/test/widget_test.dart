@@ -4,10 +4,12 @@ import 'package:app/core/strings.dart';
 import 'package:app/features/alarm/alarm_logic.dart';
 import 'package:app/features/emergency/emergency_sheet.dart';
 import 'package:app/features/live/live_hud.dart';
+import 'package:app/features/map/map_style.dart';
 import 'package:app/features/map/satellite_style.dart';
 import 'package:app/features/offline/offline_rules.dart';
 import 'package:app/features/places/places.dart';
 import 'package:app/features/route/route_service.dart';
+import 'package:app/features/track/gpx.dart';
 import 'package:app/features/update/update_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -95,5 +97,21 @@ void main() {
   test('travel mode follows speed', () {
     expect([0.0, 1.4, 4.0, 15.0].map(travelMode),
         ['still', 'walk', 'cycle', 'vehicle']);
+  });
+
+  test('map labels are switched to Latin, road numbers stay', () {
+    final style = jsonDecode(latinLabels('{"layers":['
+        '{"id":"a","layout":{"text-field":["get","name:nonlatin"]}},'
+        '{"id":"b","layout":{"text-field":["to-string",["get","ref"]]}},'
+        '{"id":"c"}]}')) as Map;
+    final layers = (style['layers'] as List).cast<Map>();
+    expect((layers[0]['layout'] as Map)['text-field'].first, 'coalesce');
+    expect((layers[1]['layout'] as Map)['text-field'].first, 'to-string');
+  });
+
+  test('gpx holds every point', () {
+    final gpx = gpxTrack([(23.8, 90.4, DateTime.utc(2027, 1, 2))]);
+    expect(gpx, contains('<trkpt lat="23.8" lon="90.4">'));
+    expect(gpx, contains('<time>2027-01-02T00:00:00.000Z</time>'));
   });
 }
